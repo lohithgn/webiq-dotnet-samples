@@ -41,19 +41,19 @@ Web IQ service-side data handling is separate from sample diagnostics; see the
 
 ## Contributing
 
-See [CONTRIBUTING.md](https://github.com/microsoft/webiq-samples/blob/main/CONTRIBUTING.md) for repository structure, sample
+See [CONTRIBUTING.md](CONTRIBUTING.md) for repository structure, sample
 requirements, validation expectations, and public-content restrictions.
 
-This project has adopted the [Microsoft Open Source Code of Conduct](https://github.com/microsoft/webiq-samples/blob/main/CODE_OF_CONDUCT.md).
+This project has adopted the [Microsoft Open Source Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Support
 
-See [SUPPORT.md](https://github.com/microsoft/webiq-samples/blob/main/SUPPORT.md) for questions, bug reports, and feature requests.
+See [SUPPORT.md](SUPPORT.md) for questions, bug reports, and feature requests.
 
 ## Security
 
 Do not report security vulnerabilities through public GitHub issues. See
-[SECURITY.md](https://github.com/microsoft/webiq-samples/blob/main/SECURITY.md) for reporting guidance.
+[SECURITY.md](SECURITY.md) for reporting guidance.
 
 ## License
 
