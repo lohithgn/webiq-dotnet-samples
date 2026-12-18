@@ -40,6 +40,13 @@ public sealed class ContractTests
         return response;
     }
 
+    [Theory]
+    [InlineData(true, System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.DefaultKeySet)]
+    [InlineData(false, System.Security.Cryptography.X509Certificates.X509KeyStorageFlags.EphemeralKeySet)]
+    public void CertificateStorageAvoidsEphemeralKeysOnlyOnMacOS(bool isMacOS,
+        System.Security.Cryptography.X509Certificates.X509KeyStorageFlags expected) =>
+        Assert.Equal(expected, Cli.CertificateStorageFlags(isMacOS));
+
     [Fact]
     public async Task ManagementLifecyclePreservesExactRoutesBodiesAndEtags()
     {

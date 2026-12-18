@@ -166,6 +166,11 @@ public static class Cli
         }
     }
 
+    // macOS does not support EphemeralKeySet for PFX loading; DefaultKeySet there imports the key
+    // into a temporary keychain that is removed when the certificate is disposed.
+    public static X509KeyStorageFlags CertificateStorageFlags(bool isMacOS) =>
+        isMacOS ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet;
+
     public static async Task<string> CertificateTokenAsync(Func<string, string?> environment)
     {
         string tenant = Required(environment, "AZURE_TENANT_ID");
@@ -177,7 +182,7 @@ public static class Cli
         try
         {
             certificate = X509CertificateLoader.LoadPkcs12FromFile(path,
-                environment("AZURE_CLIENT_CERTIFICATE_PASSWORD"), X509KeyStorageFlags.EphemeralKeySet);
+                environment("AZURE_CLIENT_CERTIFICATE_PASSWORD"), CertificateStorageFlags(OperatingSystem.IsMacOS()));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException)
         {

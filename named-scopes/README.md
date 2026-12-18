@@ -2,8 +2,8 @@
 
 > Ported as-is from the official Microsoft Web IQ sample
 > [`samples/dotnet/named-scopes`](https://github.com/microsoft/webiq-samples/tree/main/samples/dotnet/named-scopes)
-> (MIT). The only addition is `NamedScopes.slnx`, so `dotnet build` and `dotnet test`
-> work from this directory.
+> (MIT). Additions: `NamedScopes.slnx`, so `dotnet build` and `dotnet test` work from
+> this directory, and macOS-compatible PFX key storage (see below).
 
 Manage named scopes through the Web IQ management API, then use an API- or UI-authored
 scope with the web endpoint. This self-contained console sample uses `HttpClient`
@@ -46,7 +46,9 @@ $env:AZURE_CLIENT_CERTIFICATE_PASSWORD = (
 ```
 
 Omit the password variable for an unencrypted PFX. This .NET sample loads PKCS12/PFX
-with an ephemeral key and explicitly uses `ClientCertificateCredential`, requesting
+with an ephemeral key on Windows and Linux. macOS does not support ephemeral PFX keys,
+so there the key is imported into a temporary keychain that is removed when the
+certificate is disposed. The sample explicitly uses `ClientCertificateCredential`, requesting
 `https://api.microsoft.ai/.default`. It does not silently use developer sign-in,
 client secrets, or managed identity. A successful token request is not proof of
 service authorization. The private key must remain outside source control.
