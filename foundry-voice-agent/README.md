@@ -127,7 +127,7 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Starting speech requires mi
 
 The bridge waits for the native session's effective audio, VAD and tool settings. VAD identifies speech; the bridge, not VAD, requests each model response. One response can either speak directly or call the optional search tool, but not both. Auto returns generated evidence and result-scoped links, not complete articles or verified quotations. With tools disabled, an answer based on that evidence can stream; an empty or failed search is reported and the model is told not to invent current facts.
 
-Playback receipts are correlated by turn and response. Barge-in cancels the active response and truncates known audio items to the observed output position. After confirmed completion, a separate text-only pass makes `cite_sources` required and exposes no other tools. Only IDs from that turn are accepted. Selection is the model's judgment, not independent fact checking; open the original sources when accuracy matters.
+Playback receipts are correlated by turn and response. Barge-in cancels the active response; the bridge keeps the first playback receipt across overlapping interruptions and waits for the canceled response to finish before truncating to the heard audio. Late audio is counted for truncation but not played. After confirmed completion, a separate text-only pass makes `cite_sources` required and exposes no other tools. Only IDs from that turn are accepted. Selection is the model's judgment, not independent fact checking; open the original sources when accuracy matters.
 
 ### Timing and scope
 

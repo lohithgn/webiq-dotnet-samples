@@ -11,18 +11,26 @@ public sealed class VoiceBridge(
 {
     private enum Stage { Greeting, Choose, Answer, Cite }
     private record Response(int Turn, Stage Stage, string EventId);
+    private record struct AudioPart(int Turn, int Bytes, int ForwardedBytes);
+    private sealed class Interruption(int receiptTurn)
+    {
+        public int ReceiptTurn { get; } = receiptTurn;
+        public Dictionary<(string Item, int Index), int>? Heard { get; set; }
+    }
+
     private record SearchDone(int Turn, string Call, WebIqResult? Result, SampleException? Error);
     private sealed record Incoming(JsonElement Message, bool Service, byte[]? Audio = null);
     private readonly Channel<object> queue = Channel.CreateBounded<object>(
         new BoundedChannelOptions(128) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
     private readonly Dictionary<string, int> speechItems = new();
-    private readonly Dictionary<(string Item, int Index), (int Turn, int Bytes)> audio = new();
+    private readonly Dictionary<(string Item, int Index), AudioPart> audio = new();
     private readonly HashSet<string> calls = new();
     private readonly HashSet<string> cancelEvents = new();
     private Response? pending = greeting is null ? null : new(0, Stage.Greeting, "greeting");
     private (string Id, Response Context)? active;
     private int turn;
-    private bool ready, muted, waiting, awaitingPlayback, answerComplete;
+    private bool ready, muted, waiting, answerComplete;
+    private Interruption? interruption;
     private int audioBytes, audioChunks;
     private string? answerId;
     private string citationState = "unavailable";
@@ -99,7 +107,7 @@ public sealed class VoiceBridge(
             try { input = await queue.Reader.ReadAsync(timeout.Token); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                if (!awaitingPlayback && citationState is "pending" or "selecting")
+                if (interruption is null && citationState is "pending" or "selecting")
                 {
                     if (active is { } current)
                         await CancelAsync(current.Id, current.Context, ct);
@@ -178,7 +186,7 @@ public sealed class VoiceBridge(
                 break;
             case "playback" when message.Get("items").ValueKind == JsonValueKind.Array &&
                                  message.Get("items").GetArrayLength() <= 128:
-                if (!awaitingPlayback || message.Number("turn") != turn)
+                if (interruption is not { Heard: null } interrupted || message.Number("turn") != interrupted.ReceiptTurn)
                     return;
                 var reported = new Dictionary<(string Item, int Index), int>();
                 foreach (var item in message.Get("items").Items())
@@ -190,21 +198,9 @@ public sealed class VoiceBridge(
                         throw new SampleException("invalid_message", "A playback item was invalid or repeated.");
                 }
 
-                foreach (var (key, sent) in audio)
-                {
-                    if (sent.Turn >= turn || (sent.Turn == 0 && greeting == "template"))
-                        continue;
-                    int played = reported.GetValueOrDefault(key);
-                    if (played < sent.Bytes / 48)
-                        await SendAsync(new { type = "conversation.item.truncate", item_id = key.Item, content_index = key.Index, audio_end_ms = played }, ct);
-                }
-                foreach (var key in audio.Where(pair => pair.Value.Turn < turn).Select(pair => pair.Key).ToArray())
-                    audio.Remove(key);
-                awaitingPlayback = false;
-                deadline = active is not null || pending is not null ? After(20) : 0;
-                await MaybeRespondAsync(ct);
-                if (!waiting && active is null && pending is null)
-                    await BrowserAsync(new { type = "state", state = "listening" }, ct);
+                interrupted.Heard = reported;
+                deadline = After(20);
+                await FinishInterruptionAsync(ct);
                 break;
             case "playback_complete" when message.Text("outcome") is "played" or "unavailable":
                 if (message.Number("turn") != turn || message.Text("response_id") != answerId ||
@@ -245,8 +241,13 @@ public sealed class VoiceBridge(
         answerComplete = false;
         citationState = "unavailable";
         evidence = [];
-        awaitingPlayback = true;
-        deadline = After(5);
+        // No new audio can play until the first receipt and the previous response both settle.
+        // A later interrupt clears the browser again, so its receipt cannot replace the first.
+        if (interruption is null)
+        {
+            interruption = new(turn);
+            deadline = After(5);
+        }
         trace?.Mark("turn_start", turn);
         await BrowserAsync(new { type = "interrupt", turn }, ct);
     }
@@ -265,11 +266,11 @@ public sealed class VoiceBridge(
                 if (pending is { Stage: Stage.Cite } cite && eventId == cite.EventId)
                 {
                     pending = null;
-                    if (!awaitingPlayback)
+                    if (interruption is null)
                         deadline = 0;
                     if (cite.Turn == turn && citationState == "selecting")
                         await FailCitationsAsync("Foundry could not select references.", ct);
-                    await MaybeRespondAsync(ct);
+                    await FinishInterruptionAsync(ct);
                     return;
                 }
                 throw new SampleException("foundry_event", "Foundry rejected a realtime command. Check the agent configuration and reconnect.");
@@ -315,9 +316,19 @@ public sealed class VoiceBridge(
             case "response.done":
                 await ResponseDoneAsync(message.Get("response"), ct);
                 break;
-            case "response.output_audio.delta" or "response.output_audio_transcript.delta" or "response.output_audio_transcript.done"
+            case "response.output_audio.delta"
+                when active is { } current && current.Id == rid && current.Context.Stage != Stage.Cite:
+                await RecordAudioAsync(message, current.Id, current.Context, ct);
+                break;
+            case "response.output_audio_transcript.delta" or "response.output_audio_transcript.done"
                 when active is { } current && current.Id == rid && current.Context.Turn == turn && current.Context.Stage != Stage.Cite:
-                await ForwardMediaAsync(message, current.Id, current.Context.Stage, ct);
+                bool final = message.Text("type") == "response.output_audio_transcript.done";
+                if (message.Text(final ? "transcript" : "delta") is { Length: > 0 } text)
+                {
+                    if (current.Context.Stage != Stage.Greeting)
+                        await StartAnswerAsync(current.Id, current.Context.Stage, ct);
+                    await BrowserAsync(new { type = "transcript", role = "assistant", id = current.Id, turn, text, final }, ct);
+                }
                 break;
         }
     }
@@ -336,39 +347,33 @@ public sealed class VoiceBridge(
 
     private static bool Pcm(JsonElement format) => format.Text("type") == "audio/pcm" && format.Number("rate") == 24000;
 
-    private async Task ForwardMediaAsync(JsonElement message, string id, Stage stage, CancellationToken ct)
+    private async Task RecordAudioAsync(JsonElement message, string id, Response response, CancellationToken ct)
     {
-        if (message.Text("type") == "response.output_audio.delta")
-        {
-            string item = Required(message, "item_id");
-            string delta = Required(message, "delta");
-            int index = message.Number("content_index");
-            byte[] pcm;
-            try { pcm = Convert.FromBase64String(delta); }
-            catch (FormatException) { throw new SampleException("voice_audio", "Foundry returned invalid PCM audio."); }
-            if (index is < 0 or > 127 || pcm.Length % 2 != 0 || pcm.Length > 192_000)
-                throw new SampleException("voice_audio", "Foundry returned invalid PCM audio.");
-            if (pcm.Length == 0)
-                return;
-            if (stage != Stage.Greeting)
-                await StartAnswerAsync(id, stage, ct);
-            if (audioBytes == 0)
-                trace?.Mark("first_audio", turn);
-            audioBytes += pcm.Length;
-            if (audioBytes > 48_000 * 90 || ++audioChunks > 5000 || audio.Count >= 128 && !audio.ContainsKey((item, index)))
-                throw new SampleException("audio_limit", "Foundry exceeded the demo's per-response audio limit.");
-            audio[(item, index)] = (turn, audio.GetValueOrDefault((item, index)).Bytes + pcm.Length);
-            await BrowserAsync(new { type = "audio", id, turn, item_id = item, content_index = index, data = delta }, ct);
-        }
-        else
-        {
-            bool final = message.Text("type") == "response.output_audio_transcript.done";
-            if (message.Text(final ? "transcript" : "delta") is not { Length: > 0 } text)
-                return;
-            if (stage != Stage.Greeting)
-                await StartAnswerAsync(id, stage, ct);
-            await BrowserAsync(new { type = "transcript", role = "assistant", id, turn, text, final }, ct);
-        }
+        string item = Required(message, "item_id");
+        string delta = Required(message, "delta");
+        int index = message.Number("content_index");
+        byte[] pcm;
+        try { pcm = Convert.FromBase64String(delta); }
+        catch (FormatException) { throw new SampleException("voice_audio", "Foundry returned invalid PCM audio."); }
+        if (index is < 0 or > 127 || pcm.Length % 2 != 0 || pcm.Length > 192_000)
+            throw new SampleException("voice_audio", "Foundry returned invalid PCM audio.");
+        if (pcm.Length == 0)
+            return;
+
+        bool forward = response.Turn == turn;
+        if (forward && audioBytes == 0)
+            trace?.Mark("first_audio", turn);
+        audioBytes += pcm.Length;
+        var key = (item, index);
+        if (audioBytes > 48_000 * 90 || ++audioChunks > 5000 || audio.Count >= 128 && !audio.ContainsKey(key))
+            throw new SampleException("audio_limit", "Foundry exceeded the demo's per-response audio limit.");
+        var part = audio.GetValueOrDefault(key);
+        audio[key] = new(response.Turn, part.Bytes + pcm.Length, part.ForwardedBytes + (forward ? pcm.Length : 0));
+        if (!forward)
+            return;
+        if (response.Stage != Stage.Greeting)
+            await StartAnswerAsync(id, response.Stage, ct);
+        await BrowserAsync(new { type = "audio", id, turn, item_id = item, content_index = index, data = delta }, ct);
     }
 
     private async Task ResponseDoneAsync(JsonElement response, CancellationToken ct)
@@ -377,7 +382,7 @@ public sealed class VoiceBridge(
         if (active is not { } current || current.Id != id)
             return;
         active = null;
-        if (!awaitingPlayback)
+        if (interruption is null)
             deadline = 0;
         var context = current.Context;
         var toolCalls = response.Get("output").Items().Where(i => i.Text("type") == "function_call").ToArray();
@@ -386,7 +391,7 @@ public sealed class VoiceBridge(
             foreach (var tool in toolCalls.Take(1))
                 if (tool.Text("call_id") is { } late && calls.Add(late))
                     await ToolOutputAsync(late, new { error = "Turn interrupted." }, ct);
-            await MaybeRespondAsync(ct);
+            await FinishInterruptionAsync(ct);
             return;
         }
 
@@ -546,9 +551,32 @@ public sealed class VoiceBridge(
         await BrowserAsync(new { type = "answer", id, turn, sources = Array.Empty<Source>(), citation_state = citationState }, ct);
     }
 
+    private async Task FinishInterruptionAsync(CancellationToken ct)
+    {
+        if (interruption?.Heard is not { } heard || active is not null || pending is not null)
+            return;
+        // response.done closes the ordered upstream event stream for this response. Late audio
+        // contributed to the generated length, but couldn't contribute to the browser's receipt.
+        foreach (var (key, part) in audio)
+        {
+            if (part.Turn == 0 && greeting == "template")
+                continue;
+            int played = Math.Min(heard.GetValueOrDefault(key), part.ForwardedBytes / 48);
+            if (played * 48 < part.Bytes)
+                await SendAsync(new { type = "conversation.item.truncate", item_id = key.Item, content_index = key.Index, audio_end_ms = played }, ct);
+        }
+        audio.Clear();
+        interruption = null;
+        deadline = 0;
+        if (waiting)
+            await MaybeRespondAsync(ct);
+        else
+            await BrowserAsync(new { type = "state", state = "listening" }, ct);
+    }
+
     private Task MaybeRespondAsync(CancellationToken ct)
     {
-        if (!waiting || awaitingPlayback || active is not null || pending is not null)
+        if (!waiting || interruption is not null || active is not null || pending is not null)
             return Task.CompletedTask;
         waiting = false;
         return RequestAsync(Stage.Choose, ct);

@@ -110,6 +110,19 @@ public sealed class ConfigAndWebIqTests
     }
 
     [Fact]
+    public void CompleteExplicitAgentPairIgnoresMalformedPin()
+    {
+        using var root = new SampleRoot();
+        const string malformed = "{malformed pin";
+        root.WritePin(malformed);
+        var settings = SampleSettings.Load(Configuration(
+            ("FOUNDRY_VOICE_AGENT_NAME", "explicit"), ("FOUNDRY_VOICE_AGENT_VERSION", "3")), root.Path);
+        Assert.Equal("explicit", settings.AgentName);
+        Assert.Equal("3", settings.AgentVersion);
+        Assert.Equal(malformed, File.ReadAllText(root.Pin));
+    }
+
+    [Fact]
     public async Task PostsExactAutoRequestAndReturnsTimingForEmptyResults()
     {
         var calls = 0;

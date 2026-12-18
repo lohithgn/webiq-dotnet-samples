@@ -52,42 +52,86 @@ public sealed class VoiceBridgeTests
         Assert.DoesNotContain("private excerpt", citations.GetRawText());
     }
 
-    [Fact]
-    public async Task Barge_in_cancels_generation_truncates_to_heard_pcm_and_discards_late_audio()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Overlapping_barge_in_truncates_after_both_first_receipt_and_response_done(bool receiptFirst)
     {
         await using var scenario = new Scenario();
         await scenario.ReadyAsync();
         await scenario.QuestionAsync();
         scenario.Service.Push("""{"type":"response.created","response":{"id":"direct"}}""");
-        scenario.Service.Push(JsonSerializer.Serialize(new
-        {
-            type = "response.output_audio.delta", response_id = "direct", item_id = "known", content_index = 0,
-            delta = Convert.ToBase64String(new byte[4800])
-        }));
+        scenario.Service.Push(Audio("tail", 100));
         await scenario.UiAsync("audio");
-        scenario.Service.Push(JsonSerializer.Serialize(new
-        {
-            type = "response.output_audio.delta", response_id = "direct", item_id = "unheard", content_index = 0,
-            delta = Convert.ToBase64String(new byte[480])
-        }));
+        scenario.Service.Push(Audio("partial", 100));
+        await scenario.UiAsync("audio");
+        scenario.Service.Push(Audio("fully_heard", 100));
         await scenario.UiAsync("audio");
         scenario.Service.Push("""{"type":"input_audio_buffer.speech_started","item_id":"speech"}""");
         Assert.Equal("direct", (await scenario.CommandAsync("response.cancel")).Text("response_id"));
         await scenario.UiAsync("interrupt");
-        scenario.Browser.Push("""{"type":"playback","turn":2,"items":[{"item_id":"known","content_index":0,"audio_end_ms":27},{"item_id":"forged","content_index":0,"audio_end_ms":0}]}""");
-        var truncated = await scenario.CommandAsync("conversation.item.truncate");
-        Assert.Equal("known", truncated.Text("item_id"));
-        Assert.Equal(27, truncated.Number("audio_end_ms"));
-        var unplayed = await scenario.CommandAsync();
-        Assert.Equal("conversation.item.truncate", unplayed.Text("type"));
-        Assert.Equal("unheard", unplayed.Text("item_id"));
-        Assert.Equal(0, unplayed.Number("audio_end_ms"));
-        scenario.Service.Push("""{"type":"response.output_audio.delta","response_id":"direct","item_id":"late","content_index":0,"delta":"AAA="}""");
-        scenario.Service.Push("""{"type":"response.done","response":{"id":"direct","status":"cancelled","output":[]}}""");
-        scenario.Service.Push("""{"type":"input_audio_buffer.committed","item_id":"speech"}""");
-        Assert.Equal("auto", (await scenario.CommandAsync()).Get("response").Text("tool_choice"));
+        scenario.Browser.Push("""{"type":"text","text":"Newest question"}""");
+        await scenario.UiAsync("interrupt", item => item.Number("turn") == 3);
+        Assert.Equal("conversation.item.create", (await scenario.CommandAsync()).Text("type"));
+
+        if (receiptFirst)
+        {
+            Receipt();
+            scenario.Browser.Push("""{"type":"mute","muted":false}""");
+            Assert.Equal("input_audio_buffer.clear", (await scenario.CommandAsync()).Text("type"));
+            EndResponse();
+        }
+        else
+        {
+            EndResponse();
+            scenario.Service.Push("""{"type":"conversation.item.input_audio_transcription.completed","item_id":"speech","transcript":"Earlier question"}""");
+            var delayed = await scenario.UiAsync("transcript", item => item.Text("id") == "speech");
+            Assert.Equal(2, delayed.Number("turn"));
+            Assert.True(delayed.Get("final").GetBoolean());
+            Assert.False(scenario.Service.Commands.Reader.TryRead(out _));
+            Receipt();
+        }
+
+        var actual = new Dictionary<string, int>();
+        for (int i = 0; i < 3; i++)
+        {
+            var truncated = await scenario.CommandAsync();
+            Assert.Equal("conversation.item.truncate", truncated.Text("type"));
+            actual.Add(Assert.IsType<string>(truncated.Text("item_id")), truncated.Number("audio_end_ms"));
+        }
+        Assert.Equal(100, actual["tail"]);
+        Assert.Equal(27, actual["partial"]);
+        Assert.Equal(0, actual["late_item"]);
+        var nextResponse = await scenario.CommandAsync();
+        Assert.Equal("response.create", nextResponse.Text("type"));
+        Assert.Equal("request_t3_Choose", nextResponse.Text("event_id"));
         while (scenario.Ui.Reader.TryRead(out var next))
             Assert.NotEqual("audio", next.Text("type"));
+
+        void Receipt()
+        {
+            scenario.Browser.Push("""
+                {"type":"playback","turn":2,"items":[
+                    {"item_id":"tail","content_index":0,"audio_end_ms":100},
+                    {"item_id":"partial","content_index":0,"audio_end_ms":27},
+                    {"item_id":"fully_heard","content_index":0,"audio_end_ms":100},
+                    {"item_id":"forged","content_index":0,"audio_end_ms":100}]}
+                """);
+            scenario.Browser.Push("""{"type":"playback","turn":3,"items":[]}""");
+        }
+
+        void EndResponse()
+        {
+            scenario.Service.Push(Audio("tail", 50));
+            scenario.Service.Push(Audio("late_item", 20));
+            scenario.Service.Push("""{"type":"response.done","response":{"id":"direct","status":"cancelled","output":[]}}""");
+        }
+
+        static string Audio(string item, int durationMs) => JsonSerializer.Serialize(new
+        {
+            type = "response.output_audio.delta", response_id = "direct", item_id = item, content_index = 0,
+            delta = Convert.ToBase64String(new byte[48 * durationMs])
+        });
     }
 
     [Fact]

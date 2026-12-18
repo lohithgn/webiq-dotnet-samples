@@ -341,7 +341,8 @@ export function createClient(root, transcript, component) {
             state(session, "listening");
             return;
         }
-        if (Number.isSafeInteger(turn) && turn < session.turn) return;
+        const finalUserTranscript = type === "transcript" && event.role === "user" && event.final === true;
+        if (Number.isSafeInteger(turn) && turn < session.turn && !finalUserTranscript) return;
         if (type === "audio" || type === "playback_end") {
             if (session.interrupted || turn !== session.turn || typeof event.id !== "string" || event.id.length > 200) return;
             if (session.response && session.response.id !== event.id) {
@@ -361,7 +362,7 @@ export function createClient(root, transcript, component) {
                     state(session, "speaking");
                 } catch {
                     response.failed = true;
-                    session.player?.clear();
+                    response.positions = session.player.clear();
                     emit(session, { type: "error", message: "The browser could not play the streamed audio." });
                 }
             }

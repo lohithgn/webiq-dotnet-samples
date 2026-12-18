@@ -64,8 +64,7 @@ public sealed class SampleSettings
             throw Invalid("Set FOUNDRY_VOICE_AGENT_NAME and FOUNDRY_VOICE_AGENT_VERSION together.");
 
         root = Path.GetFullPath(root);
-        var pin = ReadPin(root);
-        if (name is null && pin is not null)
+        if (name is null && ReadPin(root) is { } pin)
         {
             if (!string.Equals(pin.ProjectEndpoint.TrimEnd('/'), endpoint, StringComparison.Ordinal))
             {

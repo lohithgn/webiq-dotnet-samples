@@ -212,13 +212,14 @@ public partial class Voice
                 if (Flag(item, "had_audio") && _messages.LastOrDefault(m => m.Generation == _generation && m.Role == "assistant" && m.Turn < turn) is { } interrupted)
                     interrupted.Interrupted = true;
                 break;
-            case "transcript" when id is not null && turn >= _turn:
+            case "transcript" when id is not null:
                 var role = Field(item, "role");
-                if (role is not ("user" or "assistant"))
+                bool final = Flag(item, "final");
+                if (role is not ("user" or "assistant") || turn < _turn && (role != "user" || !final))
                     break;
                 var message = GetMessage(id, role, turn);
                 var text = Field(item, "text", 16000) ?? "";
-                if (Flag(item, "final"))
+                if (final)
                     message.Text = text;
                 else if (message.Text.Length < 16000)
                     message.Text += text[..Math.Min(text.Length, 16000 - message.Text.Length)];
@@ -252,7 +253,12 @@ public partial class Voice
         if (message is not null)
             return message;
         message = new(_generation, id, role, turn);
-        _messages.Add(message);
+        var next = _messages.FindIndex(m => m.Generation == _generation &&
+            (m.Turn > turn || m.Turn == turn && role == "user" && m.Role == "assistant"));
+        if (next < 0)
+            _messages.Add(message);
+        else
+            _messages.Insert(next, message);
         if (_messages.Count > 80)
             _messages.RemoveAt(0);
         return message;
