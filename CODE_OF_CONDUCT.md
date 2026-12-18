@@ -8,3 +8,7 @@ Resources:
 - [Microsoft Code of Conduct FAQ](https://opensource.microsoft.com/codeofconduct/faq/)
 - Contact [opencode@microsoft.com](mailto:opencode@microsoft.com) with questions or concerns
 - Employees can reach out at [aka.ms/opensource/moderation-support](https://aka.ms/opensource/moderation-support)
+
+This repository is a community .NET port and is not moderated by Microsoft. To
+report a conduct concern about this repository privately, contact the
+repository owner through their [GitHub profile](https://github.com/lohithgn).

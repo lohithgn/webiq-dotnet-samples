@@ -12,3 +12,13 @@ please review the latest guidance for Microsoft repositories at
 [https://aka.ms/SECURITY.md](https://aka.ms/SECURITY.md).
 
 <!-- END MICROSOFT SECURITY.MD BLOCK -->
+
+## Reporting vulnerabilities in this repository
+
+This repository is a community .NET port and is not maintained by Microsoft.
+To report a vulnerability in the code in this repository, use
+[GitHub private vulnerability reporting](https://github.com/lohithgn/webiq-dotnet-samples/security/advisories/new)
+from the repository's **Security** tab.
+
+Report vulnerabilities in Microsoft Web IQ or other Microsoft services through
+the Microsoft guidance linked above.

@@ -46,13 +46,18 @@ Every sample must:
 - Handle service and authentication failures explicitly.
 - Link only to public documentation from checked-in content.
 - Add an entry to the sample table in the root `README.md`.
-- Include the following notice at the head of each source file, using the
-  language's comment syntax:
+- Include a copyright and license notice at the head of each source file, using
+  the language's comment syntax. Files ported from
+  [microsoft/webiq-samples](https://github.com/microsoft/webiq-samples) keep
+  Microsoft's notice:
 
   ```text
   Copyright (c) Microsoft Corporation.
   Licensed under the MIT License.
   ```
+
+  Original files that are not derived from Microsoft code name their actual
+  copyright holder instead.
 
 - Attribute included third-party open source code in a `NOTICE` file and preserve
   any required license notices.
