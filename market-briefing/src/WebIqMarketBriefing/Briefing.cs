@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -56,7 +55,9 @@ internal static partial class Briefing
             !int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
             || index < 1 || index > evidence.Count))
             throw new InvalidOperationException("The report contains missing or unknown source citations. No report was written.");
-        if (UnsupportedMarkup().IsMatch(body))
+        // Only numeric citations may use square brackets in model output.
+        if (UnsupportedMarkup().IsMatch(body) ||
+            Citation().Replace(body, "").AsSpan().IndexOfAny('[', ']') >= 0)
             throw new InvalidOperationException("The report contains unsupported links or markup. No report was written.");
 
         var linked = Citation().Replace(body, match =>
@@ -85,14 +86,15 @@ internal static partial class Briefing
     }
 
     private static string Escape(string value) =>
-        MarkdownPunctuation().Replace(WebUtility.HtmlEncode(value.ReplaceLineEndings(" ")), @"\$0");
+        MarkdownPunctuation().Replace(value.ReplaceLineEndings(" "), @"\$0")
+            .Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     [GeneratedRegex(@"\[([0-9]+)\]")]
     private static partial Regex Citation();
 
-    [GeneratedRegex(@"!?\[[^\]\n]*\]\s*\(|<|```|~~~|(?im)^\s{0,3}#{1,6}\s+Sources\b")]
+    [GeneratedRegex(@"!\[|\](?:\s*\(|:)|<|```|~~~|(?im)^\s{0,3}#{1,6}\s+Sources\b")]
     private static partial Regex UnsupportedMarkup();
 
-    [GeneratedRegex(@"[\\`*_\[\]{}()#+.!|>-]")]
+    [GeneratedRegex(@"[\\`*_\[\]{}()#+.!|-]")]
     private static partial Regex MarkdownPunctuation();
 }

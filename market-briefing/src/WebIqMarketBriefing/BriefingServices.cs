@@ -77,6 +77,7 @@ internal sealed partial class BriefingServices(HttpClient http, TextWriter? diag
 
             Start with "## Executive Summary", then include Key Developments, Risks and Uncertainties,
             and Outlook. Return Markdown without links, images, HTML, code blocks, or a Sources section.
+            Use square brackets only for numeric citations.
             """;
         using var transport = new ConfiguredVersionTransport(http, settings.ApiVersion);
         var client = new AzureOpenAIClient(settings.Endpoint, new ApiKeyCredential(apiKey), new AzureOpenAIClientOptions

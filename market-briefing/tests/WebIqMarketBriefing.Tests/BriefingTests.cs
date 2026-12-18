@@ -225,8 +225,25 @@ public sealed class BriefingTests
     [InlineData("Unknown [0]")]
     [InlineData("Claim [1] and [link](https://example.com)")]
     [InlineData("Claim [1] <img src=x>")]
+    [InlineData("Claim [1].\n\n![chart][img]\n\n[img]: https://example.invalid/pixel")]
+    [InlineData("Claim [1].\n\n![chart][]\n\n[chart]: https://example.invalid/pixel")]
+    [InlineData("Claim [1].\n\n![chart]\n\n[chart]: https://example.invalid/pixel")]
+    [InlineData("Claim [1].\n\n[chart][img]\n\n[img]: https://example.invalid/chart")]
+    [InlineData("Claim [1].\n\n[1]: https://example.invalid/")]
+    [InlineData("Claim [1].\n\n![1]")]
     public void RejectsMissingUnknownOrUnsafeCitations(string body) =>
         Assert.Throws<InvalidOperationException>(() => Briefing.Render("Energy", Start, End, body, [Source(0)]));
+
+    [Fact]
+    public void PreservesApostrophesAndEscapesMetadataMarkup()
+    {
+        var source = Source(0) with { Title = "OPEC's [outlook] <draft>", Publisher = "Oil & Gas's desk" };
+        var report = Briefing.Render("OPEC's outlook", Start, End, "Claim [1].", [source]);
+
+        Assert.StartsWith("# OPEC's outlook Briefing", report);
+        Assert.Contains(@"[OPEC's \[outlook\] &lt;draft&gt;](https://example.com/0)", report);
+        Assert.Contains("Oil &amp; Gas's desk", report);
+    }
 
     [Fact]
     public void LinksAdjacentRepeatedAndMultiDigitSources()
@@ -238,15 +255,17 @@ public sealed class BriefingTests
         Assert.Contains("""10. <a id="source-10"></a>""", report);
     }
 
-    [Fact]
-    public async Task InvalidReportLeavesExistingOutputUnchanged()
+    [Theory]
+    [InlineData("Uncited")]
+    [InlineData("Claim [1].\n\n![chart][img]\n\n[img]: https://example.invalid/pixel")]
+    public async Task InvalidReportLeavesExistingOutputUnchanged(string body)
     {
         var output = Path.GetTempFileName();
         try
         {
             await File.WriteAllTextAsync(output, "Previous report");
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                Briefing.WriteAsync(new FileInfo(output), "Energy", Start, End, "Uncited", [Source(0)], CancellationToken.None));
+                Briefing.WriteAsync(new FileInfo(output), "Energy", Start, End, body, [Source(0)], CancellationToken.None));
             Assert.Equal("Previous report", await File.ReadAllTextAsync(output));
         }
         finally

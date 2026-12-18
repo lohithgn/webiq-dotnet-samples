@@ -44,7 +44,7 @@ Open the resulting Markdown in your editor. The first run restores NuGet depende
 
 - Citation validation does not prove that every factual claim is cited or supported. Review the original sources before relying on a briefing.
 - Passages are extracts, not full documents. Dates in generated queries do not guarantee results were published within the reporting window.
-- Retrieved content and model responses are untrusted. Escaping displayed metadata and rejecting certain Markdown constructs are not a general-purpose sanitizer.
+- Retrieved content and model responses are untrusted. The sample escapes displayed metadata and accepts square brackets in model text only for numeric citations, rejecting Markdown image syntax and reference definitions. These checks are not a general-purpose sanitizer.
 - Diagnostics go to stderr and include full queries and source URLs. Review logs and reports for sensitive terms and parameters before sharing.
 - Retries are bounded, but a run can take several minutes. Retrieval or generation failures leave an existing report unchanged.
 
