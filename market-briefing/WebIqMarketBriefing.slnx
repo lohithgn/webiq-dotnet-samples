@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/WebIqMarketBriefing/WebIqMarketBriefing.csproj" />
+  <Project Path="tests/WebIqMarketBriefing.Tests/WebIqMarketBriefing.Tests.csproj" />
+</Solution>
