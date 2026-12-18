@@ -52,11 +52,36 @@ public sealed class EvidenceTests
     [InlineData("https://a.example:65536")]
     [InlineData("https://a.example/\u001b[31m")]
     [InlineData("https://a.example/\u202e")]
+    [InlineData("https://[1.2.3.4]/")]
+    [InlineData("https://exa\uff0fmple.com/")]
     public void UnsafeUrlsAreNotRendered(string url)
     {
         var selection = Evidence.Select(Results(Result("Text", url)));
         Assert.Empty(selection.Items);
         Assert.Contains("valid HTTP(S) URL", Assert.Single(selection.Warnings));
+    }
+
+    [Theory]
+    [InlineData("https://a.example/a\\b")]
+    [InlineData("https://[::1]:8080/")]
+    [InlineData("https://a.example:080/")]
+    [InlineData("https://[v1.x]/")]
+    public void UrlsThatUrlsplitAcceptsAreKept(string url) =>
+        Assert.Single(Evidence.Select(Results(Result("Text", url))).Items);
+
+    [Fact]
+    public void UnpairedSurrogatesAndInformationSeparatorsFollowPython()
+    {
+        var selection = Evidence.Select(JsonSerializer.Deserialize<JsonElement>(
+            """{"results":[{"evidence":{"type":"text","content":"\u001fA\ud800B\u001c"},"citations":[{"url":"https://a.example/","title":"T\udc00"}]}]}"""));
+        var item = Assert.Single(selection.Items);
+        Assert.Equal("A\ud800B", item.Content);
+        using var output = new StringWriter();
+        EvidenceDisplay.Render("c", selection, output, Now);
+        var text = output.ToString();
+        Assert.Contains("(3 characters returned, 2 shown)", text);
+        Assert.Contains("    \"AB\"", text);
+        Assert.Contains($"  Source 1: T{Environment.NewLine}", text);
     }
 
     [Fact]
@@ -150,6 +175,11 @@ public sealed class EvidenceTests
     [InlineData("yesterday", "unrecognized timestamp")]
     [InlineData("2026-11-06T12:59:30+01:00", "2026-11-06T11:59:30Z (less than 1 minute ago)")]
     [InlineData("2026-11-06T11:58:00Z", "(2 minutes ago)")]
+    [InlineData("20261105T120000Z", "2026-11-05T12:00:00Z (1 day ago)")]
+    [InlineData("2026-W45-4T12:00:00+01:00", "2026-11-05T11:00:00Z (1 day ago)")]
+    [InlineData("2026-11-05T12:00:00 Z", "2026-11-05T12:00:00Z (1 day ago)")]
+    [InlineData("2026-11-05T12.5+00:00", "2026-11-05T12:00:00.500000Z (23 hours ago)")]
+    [InlineData("2026-11-05T12", "2026-11-05T12 (timezone not supplied; age unknown)")]
     public void LabelsTimestamps(string? value, string message) =>
         Assert.Contains(message, EvidenceDisplay.TimestampLabel(value, Now));
 

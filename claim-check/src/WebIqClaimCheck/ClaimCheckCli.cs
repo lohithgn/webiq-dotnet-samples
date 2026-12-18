@@ -75,7 +75,7 @@ internal static class ClaimCheckCli
             if (!interactive)
                 throw new ArgumentException("Run in an interactive terminal. Redirecting or piping retrieved evidence is disabled; this sample does not save results.");
             var apiKey = getApiKey();
-            if (string.IsNullOrWhiteSpace(apiKey))
+            if (PythonCompat.IsBlank(apiKey))
                 throw new ArgumentException(AutoClient.MissingKey);
             if (claim is null)
             {

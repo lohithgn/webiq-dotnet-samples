@@ -72,12 +72,12 @@ internal static class Evidence
         if (evidence.Property("type").StringValue() != "text")
             throw new FormatException("expected text evidence for the web/news filter.");
         var content = evidence.Property("content").StringValue();
-        if (string.IsNullOrWhiteSpace(content))
+        if (PythonCompat.IsBlank(content))
             throw new FormatException("no nonempty text evidence was supplied.");
         var citations = result.Property("citations");
         if (citations.ValueKind != JsonValueKind.Array || citations.GetArrayLength() == 0)
             throw new FormatException("no usable source citations were supplied.");
-        return (content.Trim(), citations.EnumerateArray().Select(ParseCitation).ToArray());
+        return (PythonCompat.Strip(content!), citations.EnumerateArray().Select(ParseCitation).ToArray());
     }
 
     private static Citation ParseCitation(JsonElement source)
@@ -85,7 +85,7 @@ internal static class Evidence
         if (source.ValueKind != JsonValueKind.Object)
             throw new FormatException("a citation is not an object; the whole result was omitted.");
         var url = source.Property("url").StringValue();
-        if (url is null || !TerminalText.IsSourceUrl(url))
+        if (url is null || !PythonCompat.IsSourceUrl(url))
             throw new FormatException("a citation lacks a valid HTTP(S) URL; the whole result was omitted.");
         return new(url, Metadata(source, "title"), Metadata(source, "contentSource"),
             Metadata(source, "lastUpdatedAt"), Metadata(source, "crawledAt"));
@@ -98,7 +98,7 @@ internal static class Evidence
             return null;
         if (field.StringValue() is not { } text)
             throw new FormatException("a citation has invalid text metadata; the whole result was omitted.");
-        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        return PythonCompat.IsBlank(text) ? null : PythonCompat.Strip(text);
     }
 }
 
@@ -107,6 +107,40 @@ internal static class JsonFields
     public static JsonElement Property(this JsonElement value, string name) =>
         value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var property) ? property : default;
 
-    public static string? StringValue(this JsonElement value) =>
-        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    public static string? StringValue(this JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.String)
+            return null;
+        try
+        {
+            return value.GetString();
+        }
+        catch (InvalidOperationException)
+        {
+            return UnescapeWithUnpairedSurrogates(value.GetRawText());
+        }
+    }
+
+    // Python's json module keeps an unpaired \uXXXX surrogate escape; System.Text.Json refuses to decode it.
+    private static string UnescapeWithUnpairedSurrogates(string raw)
+    {
+        var text = new System.Text.StringBuilder(raw.Length);
+        for (var i = 1; i < raw.Length - 1; i++)
+        {
+            if (raw[i] != '\\')
+            {
+                text.Append(raw[i]);
+                continue;
+            }
+            var escape = raw[++i];
+            if (escape == 'u')
+            {
+                text.Append((char)Convert.ToUInt16(raw.Substring(i + 1, 4), 16));
+                i += 4;
+                continue;
+            }
+            text.Append(escape switch { 'b' => '\b', 'f' => '\f', 'n' => '\n', 'r' => '\r', 't' => '\t', _ => escape });
+        }
+        return text.ToString();
+    }
 }

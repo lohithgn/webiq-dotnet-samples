@@ -35,6 +35,24 @@ public sealed class AutoClientTests
     }
 
     [Fact]
+    public void RequestBodyMatchesHttpxBytesAndPythonStrip()
+    {
+        // Expected bytes produced by the original sample: httpx json=, after str.strip() (which removes U+001C-U+001F).
+        var body = AutoClient.BuildRequest("\u001f Caf\u00e9 \"q\" </b> \\ \U0001F600\n\u0001 \u001c");
+        Assert.Equal("""{"query":"Café \"q\" </b> \\ 😀\n\u0001","mode":"lite","language":"en","region":"US","maxResponseLength":30000,"responseFilter":["web","news"]}""", body);
+        Assert.Throws<ArgumentException>(() => AutoClient.BuildRequest("\u001c\u001d"));
+    }
+
+    [Fact]
+    public async Task ResponseEncodingIsDetectedLikePythonJson()
+    {
+        var bytes = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("""{"results":[]}""")).ToArray();
+        using var service = new FakeService(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+        var response = await service.Client.SearchAsync("k", "claim");
+        Assert.Equal(0, response.GetProperty("results").GetArrayLength());
+    }
+
+    [Fact]
     public async Task SearchSendsTheExpectedRequestOnce()
     {
         using var service = new FakeService(FakeService.Reply(200, """{"results":[]}"""));
@@ -66,6 +84,7 @@ public sealed class AutoClientTests
     [InlineData("40", "\"30s\"", 40)]
     [InlineData("Fri, 06 Nov 2026 12:00:20 GMT", "\"2026-11-06T14:00:30+02:00\"", 30)]
     [InlineData("30.5", "null", 30.5)]
+    [InlineData("Fri, 06 Nov 2026 07:00:30 EST", "null", 30)]
     public async Task RetryHonorsTheLongerServiceDelay(string? header, string bodyValue, double seconds)
     {
         using var service = new FakeService(FakeService.Reply(429, $$"""{"errorCode":"AuthUserThrottled","retryAfter":{{bodyValue}}}""", header),
@@ -80,6 +99,7 @@ public sealed class AutoClientTests
     [InlineData(429, """{"retryAfter":30}""", "20", "Retry guidance was invalid")]
     [InlineData(429, """{"retryAfter":"30s"}""", "tomorrow", "Retry guidance was invalid")]
     [InlineData(429, """{"retryAfter":"2026-11-06T12:00:30"}""", null, "Retry guidance was invalid")]
+    [InlineData(429, "{}", "Fri Nov  6 12:00:30 2026", "Retry guidance was invalid")]
     [InlineData(429, """{"errorCode":"AuthUserDailyUsageExceeded"}""", null, "00:00 UTC")]
     [InlineData(302, "", null, "Redirects are not followed")]
     [InlineData(200, "not json", null, "invalid JSON")]

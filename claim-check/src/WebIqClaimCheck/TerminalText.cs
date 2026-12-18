@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace WebIqClaimCheck;
 
@@ -24,9 +23,13 @@ internal static class TerminalText
     {
         var text = new StringBuilder(value.Length);
         var space = false;
-        foreach (var rune in value.EnumerateRunes())
+        for (var i = 0; i < value.Length;)
         {
-            if (IsNonPrintable(rune) && rune.Value is not ('\n' or '\t'))
+            // An unpaired surrogate is category Cs in Python, so it is dropped like other control text.
+            var status = Rune.DecodeFromUtf16(value.AsSpan(i), out var rune, out var consumed);
+            i += consumed;
+            if (status != System.Buffers.OperationStatus.Done ||
+                (IsNonPrintable(rune) && rune.Value is not ('\n' or '\t')))
                 continue;
             if (Rune.IsWhiteSpace(rune))
             {
@@ -39,34 +42,6 @@ internal static class TerminalText
             space = false;
         }
         return text.ToString();
-    }
-
-    public static bool IsSourceUrl(string value)
-    {
-        if (value.Contains('\\') || value.EnumerateRunes().Any(rune => Rune.IsWhiteSpace(rune) || IsNonPrintable(rune)))
-            return false;
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
-            uri.Scheme is not ("http" or "https") || uri.Host.Length == 0 || uri.Port <= 0)
-            return false;
-
-        // Uri normalizes an empty user-info prefix; reject it as well as named credentials.
-        var start = value.IndexOf("://", StringComparison.Ordinal);
-        if (start < 0)
-            return false;
-        var authority = value.AsSpan(start + 3);
-        var end = authority.IndexOfAny('/', '?', '#');
-        return !(end < 0 ? authority : authority[..end]).Contains('@');
-    }
-
-    internal static bool TryParseTimestamp(string value, out DateTimeOffset instant, out bool hasZone)
-    {
-        instant = default;
-        hasZone = false;
-        if (!Regex.IsMatch(value, @"\A\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?\z"))
-            return false;
-        hasZone = value.EndsWith('Z') || (value.Length > 10 && value.AsSpan(10).IndexOfAny('+', '-') >= 0);
-        return DateTimeOffset.TryParse(value.Replace(',', '.'), CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeUniversal, out instant);
     }
 
     private static bool IsNonPrintable(Rune rune) => Rune.GetUnicodeCategory(rune) is

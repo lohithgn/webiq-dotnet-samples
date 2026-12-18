@@ -75,23 +75,25 @@ internal static class EvidenceDisplay
     {
         if (string.IsNullOrEmpty(value))
             return "not provided (age unknown)";
-        if (!TerminalText.TryParseTimestamp(value, out var instant, out var hasZone))
+        if (!PythonCompat.TryParseIsoTimestamp(value, out var local, out var offset))
             return "unrecognized timestamp (age unknown)";
-        if (!hasZone)
+        if (offset is not { } zone)
             return $"{TerminalText.Clean(value)} (timezone not supplied; age unknown)";
-        var utc = instant.ToUniversalTime();
+        var utcTicks = local.Ticks - zone.Ticks;
+        if (utcTicks < DateTime.MinValue.Ticks || utcTicks > DateTime.MaxValue.Ticks)
+            return "unrecognized timestamp (age unknown)";
+        var utc = new DateTime(utcTicks, DateTimeKind.Utc);
         var format = utc.Ticks % TimeSpan.TicksPerSecond == 0
             ? "yyyy-MM-dd'T'HH:mm:ss'Z'"
             : "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'";
         var stamp = utc.ToString(format, CultureInfo.InvariantCulture);
-        var age = now - instant;
-        if (age < TimeSpan.Zero)
+        var age = PythonCompat.TotalSeconds((now.UtcTicks - utcTicks) / 10);
+        if (age < 0)
             return $"{stamp} (future timestamp; verify the source clock)";
-        if (age.TotalSeconds < 60)
+        if (age < 60)
             return $"{stamp} (less than 1 minute ago)";
-        var (count, unit) = age.TotalDays >= 1 ? ((int)age.TotalDays, "day")
-            : age.TotalHours >= 1 ? ((int)age.TotalHours, "hour")
-            : ((int)age.TotalMinutes, "minute");
+        var (seconds, unit) = age >= 86400 ? (86400, "day") : age >= 3600 ? (3600, "hour") : (60, "minute");
+        var count = (long)PythonCompat.FloorDivide(age, seconds);
         return $"{stamp} ({count} {unit}{(count == 1 ? "" : "s")} ago)";
     }
 }

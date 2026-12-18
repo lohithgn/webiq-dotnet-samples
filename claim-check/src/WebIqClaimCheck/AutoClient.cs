@@ -12,7 +12,8 @@ internal sealed class AutoException(string message) : Exception(message);
 internal sealed class AutoClient(
     HttpClient http,
     Func<TimeSpan, CancellationToken, Task>? delay = null,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    Func<double>? jitter = null)
 {
     internal const string Endpoint = "https://api.microsoft.ai/v3/auto";
     internal const string MissingKey = "Set WEBIQ_API_KEY to an API key with Auto access.";
@@ -38,7 +39,7 @@ internal sealed class AutoClient(
 
     internal static string BuildRequest(string claim, string mode = "lite", string language = "en", string region = "US")
     {
-        claim = claim.Trim();
+        claim = PythonCompat.Strip(claim);
         if (TerminalText.Count(claim) is < 1 or > 1000)
             throw new ArgumentException("The claim must contain between 1 and 1,000 characters.");
         if (mode is not ("lite" or "advanced"))
@@ -47,15 +48,8 @@ internal sealed class AutoClient(
             throw new ArgumentException("Language must be a two-letter code, such as en.");
         if (region.Length != 2 || !region.All(char.IsAsciiLetter))
             throw new ArgumentException("Region must be a two-letter code, such as US.");
-        return JsonSerializer.Serialize(new
-        {
-            query = claim,
-            mode,
-            language = language.ToLowerInvariant(),
-            region = region.ToUpperInvariant(),
-            maxResponseLength = 30_000,
-            responseFilter = new[] { "web", "news" }
-        });
+        // Byte-for-byte what httpx sends for json=: json.dumps(ensure_ascii=False, separators=(",", ":")).
+        return $$"""{"query":{{PythonCompat.JsonString(claim)}},"mode":"{{mode}}","language":"{{language.ToLowerInvariant()}}","region":"{{region.ToUpperInvariant()}}","maxResponseLength":30000,"responseFilter":["web","news"]}""";
     }
 
     public async Task<JsonElement> SearchAsync(
@@ -63,7 +57,7 @@ internal sealed class AutoClient(
         CancellationToken cancellationToken = default)
     {
         var payload = BuildRequest(claim, mode, language, region);
-        apiKey = apiKey.Trim();
+        apiKey = PythonCompat.Strip(apiKey);
         if (apiKey.Length == 0)
             throw new ArgumentException(MissingKey);
         if (apiKey.Any(c => c is < '!' or > '~'))
@@ -115,9 +109,7 @@ internal sealed class AutoClient(
                 if (status is not (408 or 429 or 500 or 502 or 503 or 504) || code == DailyQuota || attempt == MaxAttempts)
                     throw new AutoException($"{failure} Stopped after {attempt} attempt(s).");
 
-                var header = response.Headers.TryGetValues("Retry-After", out var values)
-                    ? string.Join(", ", values)
-                    : null;
+                var header = RetryAfterHeader(response);
                 var bodyValue = body.Property("retryAfter");
                 var now = (clock ?? TimeProvider.System).GetUtcNow();
                 retryDelay = Backoff(attempt);
@@ -140,16 +132,16 @@ internal sealed class AutoClient(
     private Task WaitAsync(double seconds, CancellationToken token) =>
         (delay ?? Task.Delay)(TimeSpan.FromSeconds(seconds), token);
 
-    private static double Backoff(int attempt) =>
-        (0.5 + Random.Shared.NextDouble() / 2) * (1 << (attempt - 1));
+    private double Backoff(int attempt) =>
+        (0.5 + (jitter ?? Random.Shared.NextDouble)() / 2) * (1 << (attempt - 1));
 
-    private static JsonElement ReadJson(byte[] bytes)
+    internal static JsonElement ReadJson(byte[] bytes)
     {
         try
         {
-            return JsonSerializer.Deserialize<JsonElement>(bytes);
+            return JsonSerializer.Deserialize<JsonElement>(PythonCompat.DecodeJsonBytes(bytes));
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
         {
             return default;
         }
@@ -178,11 +170,15 @@ internal sealed class AutoClient(
         return message;
     }
 
-    private static double ParseRetryAfter(string? value, bool httpHeader, DateTimeOffset now)
+    internal static string? RetryAfterHeader(HttpResponseMessage response) =>
+        // Read the raw values: the typed Retry-After parser would rewrite dates the original sample rejects.
+        response.Headers.NonValidated.TryGetValues("Retry-After", out var values) ? values.ToString() : null;
+
+    internal static double ParseRetryAfter(string? value, bool httpHeader, DateTimeOffset now)
     {
-        if (string.IsNullOrWhiteSpace(value))
+        if (PythonCompat.IsBlank(value))
             return double.NaN;
-        value = value.Trim();
+        value = PythonCompat.Strip(value!);
         if (Regex.IsMatch(value, httpHeader ? @"\A[0-9]+(?:\.[0-9]+)?\z" : @"\A[0-9]+(?:\.[0-9]+)?s\z"))
         {
             var number = httpHeader ? value : value[..^1];
@@ -190,18 +186,11 @@ internal sealed class AutoClient(
                 double.IsFinite(seconds) ? seconds : double.NaN;
         }
 
-        DateTimeOffset timestamp;
-        if (httpHeader)
-        {
-            string[] formats = ["r", "dddd, dd-MMM-yy HH:mm:ss 'GMT'"];
-            if (!DateTimeOffset.TryParseExact(value, formats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out timestamp))
-                return double.NaN;
-        }
-        else if (!TerminalText.TryParseTimestamp(value, out timestamp, out var hasZone) || !hasZone)
-        {
+        var parsed = httpHeader
+            ? PythonCompat.TryParseHttpDate(value, out var local, out var offset)
+            : PythonCompat.TryParseIsoTimestamp(value, out local, out offset);
+        if (!parsed || offset is not { } zone)
             return double.NaN;
-        }
-
-        return Math.Max(0, (timestamp - now).TotalSeconds);
+        return Math.Max(0, PythonCompat.TotalSeconds((local.Ticks - zone.Ticks - now.UtcTicks) / 10));
     }
 }
