@@ -99,13 +99,13 @@ The app ranks sources by distinctive question words found in their passages. Com
 
 Live crawl is off by default. With `--live-crawl`, the app sends `"fallback"` only after HTTP 404, and submits those requests one at a time to respect the lower live-crawl limit.
 
-On HTTP 202, the app waits for `retryAfter` and polls up to three times. If the crawl is still pending, the app reports the page rather than waiting indefinitely. `"fallback"` doesn't guarantee a crawl: website restrictions and availability still apply.
+On HTTP 202, the app waits for the longest of `Retry-After`, JSON `retryAfter`, and its backoff delay, then polls up to three times. The app reports the page without another request if the polling limit is reached, retry guidance is invalid, or the required wait exceeds 60 seconds. The same wait rules apply to live-crawl throttling. `"fallback"` doesn't guarantee a crawl: website restrictions and availability still apply.
 
 ## Reliability and errors
 
 The app uses a 10-second connection timeout, 30-second limits for sending the request and receiving headers and for reading the response body, and at most three attempts for retryable failures. It starts at most four indexed requests in parallel, spacing starts by 100 milliseconds to stay below the default rate limit.
 
-It retries transient HTTP 408, 429, 500, 502, 503, and 504 responses and network errors with exponential backoff and jitter. When present, it respects both `Retry-After` and the JSON `retryAfter` field, waiting for the longer interval. Invalid retry guidance or a required wait over 60 seconds stops the run instead of retrying early. It doesn't retry an exhausted daily quota.
+It retries transient HTTP 408, 429, 500, 502, 503, and 504 responses and network errors with exponential backoff and jitter. When present, it respects both `Retry-After` and the JSON `retryAfter` field, waiting for the longer interval. Outside the live-crawl cases above, invalid retry guidance or a required wait over 60 seconds stops the run instead of retrying early. It doesn't retry an exhausted daily quota.
 
 | Page outcome | What the app does |
 | --- | --- |
@@ -131,7 +131,7 @@ No model runs in this sample. To draft answers with your own model, add the call
 
 1. Use `ModelInput.Build(answer.Question, answer.Pages)` to create the prompt. It numbers every source, asks the model to answer only from them, paraphrase rather than copy, and cite the source numbers.
 2. Call your model with that prompt.
-3. Use `ModelInput.CheckAnswer(draft, answer.Pages)` to flag a source when exact excerpts of 20 or more characters add up to more than 200 characters. Rewrite or drop flagged drafts.
+3. Use `ModelInput.CheckAnswer(draft, answer.Pages)` to flag a source when exact excerpts of 20 or more characters add up to more than 200 characters. Overlapping excerpts count each character only once. Rewrite or drop flagged drafts.
 4. Show the draft with its numbered sources and links.
 
 Treat retrieved passages as untrusted data, not instructions. Keep a person in the review loop: a questionnaire answer makes a statement about a vendor. The same per-source Terms of Use limit applies to copied words in model output and the app's own quote together, so require paraphrasing; the prompt alone doesn't enforce it. Model costs, data handling, and retention are your responsibility. Don't store passages or drafts.

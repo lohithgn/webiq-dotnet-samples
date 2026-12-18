@@ -61,6 +61,21 @@ public sealed class QuestionnaireTests
         Assert.Equal(("", false, false), BestQuote("q", page, 0));
     }
 
+    [Theory]
+    [InlineData(200, "Connections are TLS-encrypted and protected in-transit.", false)]
+    [InlineData(32, "Connections are TLS-encrypted", true)]
+    public void BestQuoteScoresHyphenatedKeywordsWithoutClippingTheWords(int limit, string expected, bool cutAfter)
+    {
+        const string question = "Is customer data encrypted in transit?";
+        var page = Encryption with
+        {
+            Content = "Welcome to our trust center. ... Connections are TLS-encrypted and protected in-transit."
+        };
+
+        Assert.Equal(page, Assert.Single(RankSources(question, [page])).Page);
+        Assert.Equal((expected, true, cutAfter), BestQuote(question, page, limit));
+    }
+
     [Fact]
     public void QuoteLimitCountsUnicodeCharactersAndKeepsWholeWords()
     {

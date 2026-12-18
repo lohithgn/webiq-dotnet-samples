@@ -119,8 +119,7 @@ internal static class Questionnaire
         foreach (Match segment in Segment.Matches(content))
         {
             var words = Word.Matches(segment.Value)
-                .Select(match => (Start: segment.Index + match.Index, End: segment.Index + match.Index + match.Length,
-                    Term: Stem(match.Value.ToLowerInvariant())))
+                .Select(match => (Start: segment.Index + match.Index, End: segment.Index + match.Index + match.Length))
                 .Where(word => word.Start >= skip).ToArray();
             var endIndex = 0;
             for (var startIndex = 0; startIndex < words.Length; startIndex++)
@@ -134,8 +133,7 @@ internal static class Questionnaire
                 if (content.AsSpan(start, end - start).CharacterCount() > limit)
                     continue;
 
-                var hits = words[startIndex..(endIndex + 1)].Select(word => word.Term)
-                    .Where(terms.Contains).Distinct().Count();
+                var hits = Keywords(content[start..end]).Count(terms.Contains);
                 if (hits > best.Hits)
                     best = (hits, start, end);
             }

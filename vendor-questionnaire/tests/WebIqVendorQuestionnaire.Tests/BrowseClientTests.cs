@@ -137,6 +137,40 @@ public sealed class BrowseClientTests
     }
 
     [Theory]
+    [InlineData(202, null, "60", "2s", 60)]
+    [InlineData(202, null, "2", "30s", 30)]
+    [InlineData(202, null, "61", "2s", null)]
+    [InlineData(202, null, "tomorrow", "2s", null)]
+    [InlineData(429, "TooManyOnDemandCrawls", "60", "2s", 60)]
+    [InlineData(429, "BrowseApiTooManyOnDemandCrawls", "tomorrow", "2s", null)]
+    [InlineData(430, null, "20", null, 20)]
+    [InlineData(430, null, "2", "61s", null)]
+    [InlineData(430, null, "2", "tomorrow", null)]
+    public async Task LiveCrawlUsesBothRetryGuidanceValuesOrReportsThePage(
+        int status, string? code, string header, string? body, int? expectedSeconds)
+    {
+        using var script = new Script([
+            () => WithRetryHeader(Reply(status, new { errorCode = code, retryAfter = body }), header),
+            () => Page()
+        ]);
+        var outcome = await script.Client.BrowseAsync(Url, "q", liveCrawl: true);
+
+        if (expectedSeconds is { } seconds)
+        {
+            Assert.IsType<Page>(outcome);
+            Assert.Equal(TimeSpan.FromSeconds(seconds), Assert.Single(script.Delays));
+            Assert.Equal(2, script.Requests.Count);
+        }
+        else
+        {
+            var problem = Assert.IsType<PageProblem>(outcome);
+            Assert.Contains(status == 202 ? "didn't finish" : "Too many live crawl requests", problem.Reason);
+            Assert.Empty(script.Delays);
+            Assert.Single(script.Requests);
+        }
+    }
+
+    [Theory]
     [InlineData("45", "30s", 45)]
     [InlineData("5", "30s", 30)]
     [InlineData("Fri, 06 Nov 2026 12:00:10 GMT", null, 10)]

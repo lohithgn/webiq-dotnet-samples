@@ -91,11 +91,21 @@ public sealed class DisplayModelTests
         Assert.Empty(ModelInput.CheckAnswer(source[..200], [page]));
         var longCopy = Assert.Single(ModelInput.CheckAnswer(source[..250] + " [1]", [page]));
         Assert.Equal(new CopyFinding(page.Url, 250), longCopy);
-        var separate = string.Join(" In other words, ", new[] { source[600..700], source[..100], source[300..400] });
+        var separate = string.Join("|", source[600..700], source[..100], source[300..400]);
         Assert.Equal(new CopyFinding(page.Url, 300), Assert.Single(ModelInput.CheckAnswer(separate, [page])));
         Assert.Equal(0, ModelInput.CopiedCharacters("abc hello world xyz", "hello world"));
         Assert.Equal(11, ModelInput.CopiedCharacters("abc hello world xyz", "hello world", minRun: 5));
         Assert.Equal(0, ModelInput.CopiedCharacters("", "source"));
+    }
+
+    [Fact]
+    public void CopyCheckCountsEveryCharacterInOverlappingExcerptsOnce()
+    {
+        var answer = new string(Enumerable.Range(0, 220).Select(i => (char)('\u0400' + i)).ToArray());
+        var source = string.Join("|", answer[..110], answer[19..201], answer[110..]);
+        var page = Trust with { Content = source };
+
+        Assert.Equal(new CopyFinding(page.Url, 220), Assert.Single(ModelInput.CheckAnswer(answer, [page])));
     }
 
     private static (string Text, int Shown) Render(string[] questions, PageOutcome[][] rows)

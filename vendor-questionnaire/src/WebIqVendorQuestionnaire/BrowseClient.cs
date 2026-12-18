@@ -127,14 +127,14 @@ internal sealed class BrowseClient
                 continue;
             }
 
-            var (status, body, retryAfter) = reply;
+            var (status, body, _) = reply;
             if (status == 200)
                 return ReadPage(url, body);
 
             if (status == 202)
             {
-                var wait = polls >= MaxCrawlPolls ? null : OptionalDelay(body.Get("retryAfter"), attempt);
-                if (wait is null || wait.Value.TotalSeconds > MaxRetryDelaySeconds)
+                var wait = polls >= MaxCrawlPolls ? null : OptionalDelay(reply, attempt);
+                if (wait is null)
                     return new PageProblem(url, CrawlPending);
 
                 if (body.Get("url").Text() is { } retryUrl && retryUrl.StartsWith("https://", StringComparison.Ordinal))
@@ -150,8 +150,8 @@ internal sealed class BrowseClient
 
             if (status == 430 || code is "TooManyOnDemandCrawls" or "BrowseApiTooManyOnDemandCrawls")
             {
-                var wait = attempt == MaxRetries ? null : OptionalDelay(body.Get("retryAfter"), attempt);
-                if (wait is null || wait.Value.TotalSeconds > MaxRetryDelaySeconds)
+                var wait = attempt == MaxRetries ? null : OptionalDelay(reply, attempt);
+                if (wait is null)
                     return new PageProblem(url, "Too many live crawl requests right now. Try this page again later.");
 
                 await delay(wait.Value, waitToken);
@@ -164,15 +164,10 @@ internal sealed class BrowseClient
                 code == "AuthUserDailyUsageExceeded" || attempt == MaxRetries)
                 throw new BrowseException($"{failure} Stopped after {attempt + 1} attempt(s).");
 
-            var seconds = Backoff(attempt).TotalSeconds;
-            var now = clock.GetUtcNow();
-            var bodyGuidance = body.Get("retryAfter");
+            double seconds;
             try
             {
-                if (retryAfter is not null)
-                    seconds = Math.Max(seconds, ParseRetryAfter(retryAfter, now, httpHeader: true));
-                if (bodyGuidance.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-                    seconds = Math.Max(seconds, ParseRetryAfter(bodyGuidance.Text(), now, httpHeader: false));
+                seconds = GetRetryDelaySeconds(reply, attempt);
             }
             catch (FormatException)
             {
@@ -276,15 +271,24 @@ internal sealed class BrowseClient
         return message;
     }
 
-    private TimeSpan? OptionalDelay(JsonElement guidance, int attempt)
+    private double GetRetryDelaySeconds(Reply reply, int attempt)
     {
-        var backoff = Backoff(attempt);
-        if (guidance.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-            return backoff;
+        var seconds = Backoff(attempt).TotalSeconds;
+        var now = clock.GetUtcNow();
+        if (reply.RetryAfter is { } header)
+            seconds = Math.Max(seconds, ParseRetryAfter(header, now, httpHeader: true));
+        var body = reply.Body.Get("retryAfter");
+        if (body.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            seconds = Math.Max(seconds, ParseRetryAfter(body.Text(), now, httpHeader: false));
+        return seconds;
+    }
+
+    private TimeSpan? OptionalDelay(Reply reply, int attempt)
+    {
         try
         {
-            var seconds = ParseRetryAfter(guidance.Text(), clock.GetUtcNow(), httpHeader: false);
-            return seconds > MaxRetryDelaySeconds ? null : TimeSpan.FromSeconds(Math.Max(backoff.TotalSeconds, seconds));
+            var seconds = GetRetryDelaySeconds(reply, attempt);
+            return seconds > MaxRetryDelaySeconds ? null : TimeSpan.FromSeconds(seconds);
         }
         catch (FormatException)
         {

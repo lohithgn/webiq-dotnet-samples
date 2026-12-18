@@ -43,43 +43,30 @@ internal static class ModelInput
             return 0;
 
         var positions = answerRunes.Select((rune, index) => (rune, index)).ToLookup(item => item.rune, item => item.index);
-        Stack<(int Start, int End)> pending = new();
-        pending.Push((0, answerRunes.Length));
-        var total = 0;
+        var longestEndingAt = new int[answerRunes.Length];
         Dictionary<int, int> previous = [];
         Dictionary<int, int> current = [];
-        while (pending.TryPop(out var range))
+        // The longest match at each answer endpoint also covers every shorter match ending there.
+        foreach (var rune in sourceRunes)
         {
-            if (range.End - range.Start < minRun)
-                continue;
-            var longest = 0;
-            var start = 0;
-            previous.Clear();
-            // Find the longest exact run, then examine disjoint answer spans on either side.
-            foreach (var rune in sourceRunes)
+            current.Clear();
+            foreach (var index in positions[rune])
             {
-                current.Clear();
-                foreach (var index in positions[rune])
-                {
-                    if (index < range.Start)
-                        continue;
-                    if (index >= range.End)
-                        break;
-                    var length = previous.GetValueOrDefault(index - 1) + 1;
-                    current[index] = length;
-                    if (length > longest)
-                    {
-                        longest = length;
-                        start = index + 1 - length;
-                    }
-                }
-                (previous, current) = (current, previous);
+                var length = previous.GetValueOrDefault(index - 1) + 1;
+                current[index] = length;
+                longestEndingAt[index] = Math.Max(longestEndingAt[index], length);
             }
-            if (longest < minRun)
-                continue;
-            total += longest;
-            pending.Push((range.Start, start));
-            pending.Push((start + longest, range.End));
+            (previous, current) = (current, previous);
+        }
+
+        var total = 0;
+        var coveredFrom = answerRunes.Length;
+        for (var index = answerRunes.Length - 1; index >= 0; index--)
+        {
+            if (longestEndingAt[index] >= minRun)
+                coveredFrom = Math.Min(coveredFrom, index + 1 - longestEndingAt[index]);
+            if (index >= coveredFrom)
+                total++;
         }
         return total;
     }
