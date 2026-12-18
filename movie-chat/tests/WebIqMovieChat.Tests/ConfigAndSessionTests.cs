@@ -1,0 +1,100 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
+namespace WebIqMovieChat.Tests;
+
+public sealed class ConfigAndSessionTests
+{
+    [Fact]
+    public void DefaultsBudgetAndOnlyAllowsAzureEndpointAfterReplacingPlaceholder()
+    {
+        var config = AppConfig.Parse(TestData.ConfigJson);
+        Assert.Equal(8, config.Planning.MaxTotalQueries);
+        Assert.Equal("movies.openai.azure.com", config.ValidateOpenAi().Host);
+        var placeholder = AppConfig.Parse(TestData.ConfigJson.Replace("movies.openai.azure.com", "<your-resource>.openai.azure.com"));
+        Assert.Contains("endpoint placeholder", Assert.Throws<ConfigurationException>(() => placeholder.ValidateOpenAi()).Message);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("0")]
+    [InlineData("41")]
+    [InlineData("2.5")]
+    [InlineData(""" "8" """)]
+    public void RejectsInvalidTotalBudget(string value)
+    {
+        var json = TestData.ConfigJson.Replace("\"mode\":\"iterative\"", $"\"mode\":\"iterative\",\"max_total_queries\":{value}");
+        Assert.Contains("max_total_queries", Assert.Throws<ConfigurationException>(() => AppConfig.Parse(json)).Message);
+    }
+
+    [Theory]
+    [InlineData("AZURE_TENANT_ID")]
+    [InlineData("AZURE_CLIENT_ID")]
+    [InlineData("AZURE_CLIENT_CERTIFICATE_PATH")]
+    public void CertificateAuthRequiresExplicitIdentity(string absent)
+    {
+        var error = Assert.Throws<ConfigurationException>(() => new WebIqAuth(key => key == absent ? " " : "configured"));
+        Assert.Contains(absent, error.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CertificateAuthLoadsPemWithItsPrivateKey(bool encrypted)
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=Movie Chat test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
+        var path = Path.GetTempFileName();
+        const string password = "test password with spaces ";
+        try
+        {
+            var privateKey = encrypted
+                ? key.ExportEncryptedPkcs8PrivateKeyPem(password, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 2000))
+                : key.ExportPkcs8PrivateKeyPem();
+            File.WriteAllText(path, certificate.ExportCertificatePem() + "\n" + privateKey);
+            using var provider = new WebIqAuth(name => name switch
+            {
+                "AZURE_TENANT_ID" or "AZURE_CLIENT_ID" => Guid.NewGuid().ToString(),
+                "AZURE_CLIENT_CERTIFICATE_PATH" => path,
+                "AZURE_CLIENT_CERTIFICATE_PASSWORD" when encrypted => password,
+                _ => null
+            });
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void SessionsBoundHistoryAndIgnoreStaleUpdatesAfterDeleteOrExpiration()
+    {
+        var clock = new TestData.FakeTime();
+        using var store = new SessionStore(new(3000, 5, 2), clock);
+        var original = store.GetOrCreate(Guid.Empty);
+        Assert.Same(original, store.GetOrCreate(original.Id));
+        store.Update(original, [new("user", "old"), new("user", "recent"), new("assistant", "answer")], new());
+        Assert.Equal(new[] { "recent", "answer" }, store.Snapshot(original).History.Select(message => message.Content));
+
+        clock.Now += TimeSpan.FromMinutes(6);
+        store.Update(original, [new("user", "expired write")], new());
+        Assert.Equal(2, store.Snapshot(original).History.Count);
+        var next = store.GetOrCreate(original.Id);
+        Assert.NotEqual(original.Id, next.Id);
+        store.Delete(next.Id);
+        store.Update(next, [new("user", "deleted write")], new());
+        Assert.Empty(store.Snapshot(next).History);
+        Assert.NotEqual(next.Id, store.GetOrCreate(next.Id).Id);
+    }
+
+    [Fact]
+    public void AcceptsNewSessionsWhenCacheReachesCapacity()
+    {
+        using var store = new SessionStore(new(3000, 5, 2), new TestData.FakeTime());
+        for (var index = 0; index < 1024; index++)
+            store.GetOrCreate(Guid.Empty);
+        var latest = store.GetOrCreate(Guid.Empty);
+        Assert.Same(latest, store.GetOrCreate(latest.Id));
+    }
+}

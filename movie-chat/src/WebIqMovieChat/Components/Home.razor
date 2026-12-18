@@ -1,0 +1,222 @@
+@page "/"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject IServiceProvider Services
+@inject MovieChatSetup Setup
+@inject IJSRuntime JS
+@inject ILogger<Home> Logger
+
+<main class="app-shell">
+    <header class="hero">
+        <div>
+            <p class="eyebrow">WEB IQ SAMPLE</p>
+            <h1>Movie Night</h1>
+            <p class="subtitle">Explore movies, actors, reviews, recommendations, and current showtimes through web-grounded conversation.</p>
+        </div>
+        <button class="secondary-button" type="button" disabled="@(!Ready || busy)" @onclick="ResetAsync">New conversation</button>
+    </header>
+    @if (Setup.Error is { } configurationError)
+    {
+        <p class="message-error" role="alert"><strong>Setup required:</strong> @configurationError</p>
+    }
+    <section class="workspace">
+        <aside class="preferences-panel">
+            <h2>Your session preferences</h2>
+            <p class="panel-copy">Preferences are stored in memory and expire with your server session.</p>
+            <div class="preference-list">
+                @if (PreferenceGroups.All(group => group.Items.Count == 0))
+                {
+                    <span class="empty-state">No preferences yet.</span>
+                }
+                @foreach (var (label, items) in PreferenceGroups.Where(group => group.Items.Count > 0))
+                {
+                    <section>
+                        <h3>@label</h3>
+                        <div class="chips">
+                            @foreach (var item in items)
+                            {
+                                <span class="chip">@item</span>
+                            }
+                        </div>
+                    </section>
+                }
+            </div>
+            <h2>Try asking</h2>
+            <div class="suggestion-list">
+                @foreach (var suggestion in Suggestions)
+                {
+                    <button type="button" disabled="@(!Ready || busy)" @onclick="() => draft = suggestion">@suggestion</button>
+                }
+            </div>
+        </aside>
+        <section class="chat-panel" aria-label="Movie chat">
+            <div class="messages" aria-live="polite">
+                @if (turns.Count == 0)
+                {
+                    <article class="message assistant-message">
+                        <div class="message-label">Movie Night</div>
+                        <p>Tell me what you enjoy, ask about a movie or actor, or give me your location for current showtimes.</p>
+                    </article>
+                }
+                @foreach (var turn in turns)
+                {
+                    <article class="message user-message" @key="turn">
+                        <div class="message-label">You</div>
+                        <div class="user-text">@turn.Prompt</div>
+                    </article>
+                    <article class="message assistant-message">
+                        <div class="message-label">Movie Night</div>
+                        @if (turn.Answer is { } answer)
+                        {
+                            <div class="markdown">@((MarkupString)turn.Html)</div>
+                            @if (answer.Sources.Any(source => source.Media is not null))
+                            {
+                                <section class="media-cards" aria-label="Retrieved media">
+                                    @foreach (var source in answer.Sources.Where(source => source.Media is not null).Take(3))
+                                    {
+                                        <MediaCard @key="source.Id" Source="source" />
+                                    }
+                                </section>
+                            }
+                            <QueryDebug Debug="answer.Debug" />
+                        }
+                        else if (turn.Error is { } error)
+                        {
+                            <p class="message-error" role="alert">@error</p>
+                        }
+                        else
+                        {
+                            <p>Searching and preparing a grounded answer&hellip;</p>
+                        }
+                    </article>
+                }
+            </div>
+            <form class="composer" @onsubmit="SendAsync" @onsubmit:preventDefault>
+                <label for="message" class="sr-only">Message</label>
+                <textarea id="message" rows="2" maxlength="2000"
+                          placeholder="Ask about a movie, actor, review, recommendation, or showtime..."
+                          disabled="@(!Ready || busy)" @bind="draft" @bind:event="oninput"></textarea>
+                <button type="submit" disabled="@(!Ready || busy || string.IsNullOrWhiteSpace(draft))">Send</button>
+            </form>
+            <p class="status" role="status">@(busy ? "Searching Web IQ and preparing a response..." : "")</p>
+        </section>
+    </section>
+</main>
+
+@code {
+    private static readonly string[] Suggestions =
+    [
+        "What is showing near Seattle tonight?",
+        "Find thoughtful science-fiction movies like Arrival.",
+        "What are the latest movie announcements this week?",
+        "Compare Arrival reviews from rogerebert.com and variety.com.",
+        "Show me the trailer for Avengers: Doomsday.",
+        "Show me the Titanic movie poster.",
+        "What was the total box office for each of the 2024 Best Picture Oscar nominees?"
+    ];
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly List<Turn> turns = [];
+    private string draft = "";
+    private Preferences preferences = new();
+    private Guid sessionId;
+    private bool ready;
+    private bool busy;
+    private bool scrollPending;
+    private bool Ready => ready && Setup.Error is null;
+
+    private (string Label, IReadOnlyList<string> Items)[] PreferenceGroups =>
+    [
+        ("Location", preferences.Location is { } location ? [location] : []),
+        ("Genres", preferences.Genres), ("Avoid", preferences.DislikedGenres),
+        ("Movies", preferences.FavoriteMovies), ("Actors", preferences.Actors),
+        ("Critics", preferences.Critics), ("Notes", preferences.Notes)
+    ];
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Setup.Error is null)
+        {
+            Guid.TryParse(await JS.InvokeAsync<string?>("movieChat.session"), out sessionId);
+            ready = true;
+            StateHasChanged();
+        }
+        if (scrollPending)
+        {
+            scrollPending = false;
+            await JS.InvokeVoidAsync("movieChat.scroll");
+        }
+    }
+
+    private async Task SendAsync()
+    {
+        if (!Ready || busy || string.IsNullOrWhiteSpace(draft) || draft.Length > 2000)
+            return;
+
+        busy = true;
+        var index = turns.Count;
+        var prompt = draft.Trim();
+        draft = "";
+        turns.Add(new(prompt));
+        scrollPending = true;
+        var cancellationToken = lifetime.Token;
+        try
+        {
+            var answer = await Services.GetRequiredService<MovieChatService>().ChatAsync(sessionId, prompt, cancellationToken);
+            sessionId = answer.SessionId;
+            preferences = answer.Preferences;
+            turns[index] = new(prompt, answer, Citations.Render(answer.Message, answer.Sources));
+            await JS.InvokeVoidAsync("movieChat.storeSession", cancellationToken, sessionId.ToString());
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception error)
+        {
+            Logger.LogWarning("chat_ui_error {ErrorType}", error.GetType().Name);
+            var safeMessage = error switch
+            {
+                WebIqDailyQuotaException or ExcessiveCopyingException => error.Message,
+                System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException =>
+                    "The movie service could not read its configuration or certificate. Check the server setup.",
+                _ => "The movie service could not complete the request."
+            };
+            if (turns[index].Answer is null)
+                turns[index] = new(prompt, Error: safeMessage);
+        }
+        finally
+        {
+            busy = false;
+            scrollPending = !cancellationToken.IsCancellationRequested;
+        }
+    }
+
+    private async Task ResetAsync()
+    {
+        if (!Ready || busy)
+            return;
+        busy = true;
+        try
+        {
+            if (sessionId != Guid.Empty)
+                Services.GetRequiredService<MovieChatService>().DeleteSession(sessionId);
+            sessionId = Guid.Empty;
+            draft = "";
+            preferences = new();
+            turns.Clear();
+            await JS.InvokeVoidAsync("movieChat.clearSession");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+
+    private sealed record Turn(string Prompt, ChatTurn? Answer = null, string Html = "", string? Error = null);
+}

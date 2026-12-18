@@ -1,0 +1,51 @@
+@if (Source.Media is { } media)
+{
+    var player = SafeUrls.Player(media.EmbeddingUrl);
+    var image = SafeUrls.Media(media.ImageUrl);
+    var thumbnail = SafeUrls.Media(media.ThumbnailUrl) ?? image;
+    <figure class="media-card media-@media.Type">
+        @if (playing && player is not null)
+        {
+            <iframe src="@player" title="@Source.Title" sandbox="allow-scripts allow-same-origin allow-presentation"
+                    allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen
+                    referrerpolicy="strict-origin-when-cross-origin"></iframe>
+        }
+        else if (player is not null)
+        {
+            <button type="button" class="media-play" aria-label="Play video: @Source.Title" @onclick="() => playing = true">
+                @Preview(thumbnail)
+                <span class="media-play-label">Play video</span>
+            </button>
+        }
+        else
+        {
+            <a href="@(image?.AbsoluteUri ?? Source.Url)" target="_blank" rel="noopener noreferrer">@Preview(thumbnail)</a>
+        }
+        <figcaption>
+            <a href="@Source.Url" target="_blank" rel="noopener noreferrer">@Source.Title</a>
+            <span>@(media.Type == "video" ? "Video" : "Image") from @SafeUrls.Domain(Source.Url)</span>
+            @if (media.Type == "video")
+            {
+                <a href="@Source.Url" target="_blank" rel="noopener noreferrer">Watch at source</a>
+            }
+        </figcaption>
+    </figure>
+}
+
+@code {
+    [Parameter, EditorRequired] public SourceMetadata Source { get; set; } = default!;
+    private bool playing;
+    private bool failed;
+
+    private RenderFragment Preview(Uri? thumbnail) => @<text>
+        @if (!failed && thumbnail is not null)
+        {
+            <img src="@thumbnail" alt="@Source.Title" loading="lazy" decoding="async" referrerpolicy="no-referrer"
+                 @onerror="() => failed = true" />
+        }
+        else
+        {
+            <span class="media-placeholder">Preview unavailable</span>
+        }
+    </text>;
+}
