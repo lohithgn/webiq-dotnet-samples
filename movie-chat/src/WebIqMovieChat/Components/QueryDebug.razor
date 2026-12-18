@@ -1,0 +1,74 @@
+<details class="query-debug">
+    <summary>Debug: @Debug.ModelCalls.Count model calls (@Debug.ModelCalls.Sum(call => call.DurationMs) ms) /
+        @Debug.WebIqCalls.Count Web IQ calls (@Debug.WebIqCalls.Sum(call => call.DurationMs) ms cumulative)</summary>
+    <p>Stored preferences used: @(Debug.UseStoredPreferences ? "yes" : "no")</p>
+    @if (Debug.RetrievalIncomplete)
+    {
+        <p>Follow-up retrieval incomplete.</p>
+    }
+    <h4>Model calls</h4>
+    <ol class="debug-call-list">
+        @foreach (var call in Debug.ModelCalls)
+        {
+            <li><strong>@call.Stage @(call.Iteration is int iteration ? $"/ iteration {iteration}" : "") / @call.DurationMs ms</strong>
+                <span>@call.Purpose</span></li>
+        }
+    </ol>
+    <h4>Web IQ calls</h4>
+    @if (Debug.WebIqCalls.Count == 0)
+    {
+        <p class="debug-empty">No Web IQ call was needed for this turn.</p>
+    }
+    else
+    {
+        <ol class="debug-call-list">
+            @foreach (var call in Debug.WebIqCalls)
+            {
+                <li><strong>Iteration @call.Plan.Iteration / @call.Plan.AutoMode / attempt @call.Attempt / @call.DurationMs ms
+                    @(call.Status is int status ? $"/ HTTP {status}" : ""): @call.Plan.Purpose</strong>
+                    <code>@call.Plan.Query</code></li>
+            }
+        </ol>
+    }
+    <details class="evidence-inspector">
+        <summary>Inspect evidence (@Debug.Evidence.Count sources)</summary>
+        <p class="evidence-intro">Metadata for the deduplicated evidence supplied to the answer model, including uncited sources.</p>
+        @if (Debug.Evidence.Count == 0)
+        {
+            <p class="debug-empty">No usable evidence was supplied to the model for this turn.</p>
+        }
+        else
+        {
+            <ol class="evidence-list">
+                @foreach (var evidence in Debug.Evidence)
+                {
+                    var source = evidence.Source;
+                    <li><details class="evidence-source">
+                        <summary>[@source.Id] (@Label(source)) @source.Title</summary>
+                        <div class="evidence-body">
+                            <a href="@source.Url" target="_blank" rel="noopener noreferrer">@source.Url</a>
+                            <span>Queries: <code>@string.Join("; ", evidence.Queries)</code></span>
+                            @if (source.UpdatedAt is { } date)
+                            {
+                                <span>Updated: @date</span>
+                            }
+                        </div>
+                    </details></li>
+                }
+            </ol>
+        }
+    </details>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public ChatDebug Debug { get; set; } = default!;
+
+    private static string Label(SourceMetadata source) => (source.Media?.Type ?? source.ContentSource)?.Trim().ToLowerInvariant() switch
+    {
+        "image" => "Image",
+        "video" => "Video",
+        "web" => "Web",
+        "news" => "News",
+        _ => "Text"
+    };
+}

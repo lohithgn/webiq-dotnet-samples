@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <title>Movie Night</title>
+    <link rel="stylesheet" href="@Assets["styles.css"]" />
+</head>
+<body>
+    <Router AppAssembly="typeof(App).Assembly">
+        <Found Context="routeData">
+            <RouteView RouteData="routeData" />
+        </Found>
+    </Router>
+    <script src="@Assets["movie-chat.js"]"></script>
+    <script src="_framework/blazor.web.js"></script>
+</body>
+</html>
