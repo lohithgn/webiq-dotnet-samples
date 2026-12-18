@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WebIqScopes/WebIqScopes.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WebIqScopes.Tests/WebIqScopes.Tests.csproj" />
+  </Folder>
+</Solution>
