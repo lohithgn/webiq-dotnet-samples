@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/WebIqClaimCheck/WebIqClaimCheck.csproj" />
+  <Project Path="tests/WebIqClaimCheck.Tests/WebIqClaimCheck.Tests.csproj" />
+</Solution>
