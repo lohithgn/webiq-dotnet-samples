@@ -19,8 +19,9 @@
     }
 
     function show(citation) {
+        if (!citation || restoringFocus) return;
         clearTimeout(closeTimer);
-        if (!citation || restoringFocus || activeCitation === citation) return;
+        if (activeCitation === citation) return;
         close();
         activeCitation = citation;
         const pill = citation.querySelector(".citation-pill");

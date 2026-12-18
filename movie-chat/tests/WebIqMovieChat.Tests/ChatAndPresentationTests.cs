@@ -98,6 +98,44 @@ public sealed class ChatAndPresentationTests
     }
 
     [Fact]
+    public async Task ConcurrentTurnsReadThePreviousCommittedHistoryAndPreferences()
+    {
+        const string noSearch = """{"mode":"initial","use_stored_preferences":false,"queries":[]}""";
+        const string secondAnswer = """{"message":"Second answer","preferences":{"actors":["Example Actor"]}}""";
+        var config = AppConfig.Parse(TestData.ConfigJson);
+        var model = new TestData.FakeModel(noSearch, TestData.Answer, noSearch, secondAnswer);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        model.BeforeComplete = ct => model.Requests.Count == 2 ? releaseFirst.Task.WaitAsync(ct) : Task.CompletedTask;
+        using var sessions = new SessionStore(config.Server, TimeProvider.System);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var session = sessions.GetOrCreate(Guid.Empty);
+        var service = Service(config, sessions,
+            new FakeSearch((_, _) => throw new InvalidOperationException("Unexpected search")), model);
+
+        var first = service.ChatAsync(session.Id, "Initial prompt", deadline.Token);
+        var second = service.ChatAsync(session.Id, "Second prompt", deadline.Token);
+        try
+        {
+            Assert.False(first.IsCompleted);
+            Assert.False(second.IsCompleted);
+            Assert.Equal(2, model.Requests.Count);
+        }
+        finally
+        {
+            releaseFirst.SetResult();
+        }
+        await Task.WhenAll(first, second);
+
+        Assert.Contains("Initial prompt", model.Requests[2][1].Content);
+        Assert.Contains("drama", model.Requests[2][1].Content);
+        var state = sessions.Snapshot(session);
+        Assert.Equal(new[] { "Initial prompt", "The films won awards [1].", "Second prompt", "Second answer" },
+            state.History.Select(message => message.Content));
+        Assert.Equal("drama", Assert.Single(state.Preferences.Genres));
+        Assert.Equal("Example Actor", Assert.Single(state.Preferences.Actors));
+    }
+
+    [Fact]
     public void CitationRenderingGroupsKnownSourcesIgnoresUnsafeMarkupAndUsesEvidenceUrls()
     {
         const string markdown = """

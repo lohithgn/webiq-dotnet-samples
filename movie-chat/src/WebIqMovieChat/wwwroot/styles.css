@@ -79,7 +79,6 @@ h1 {
   border-radius: 22px;
   background: rgb(16 14 20 / 76%);
   box-shadow: 0 24px 80px rgb(0 0 0 / 35%);
-  backdrop-filter: blur(18px);
 }
 
 .preferences-panel {

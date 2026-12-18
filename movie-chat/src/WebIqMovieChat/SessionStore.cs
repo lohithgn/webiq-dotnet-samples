@@ -26,6 +26,25 @@ public sealed class SessionStore(ServerSettings settings, TimeProvider time) : I
         }
     }
 
+    public async Task<Turn> BeginTurnAsync(Guid id, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        while (true)
+        {
+            var session = GetOrCreate(id);
+            await session.TurnGate.WaitAsync(cancellationToken);
+            lock (gate)
+            {
+                if (IsCurrent(session))
+                    return new Turn(session);
+            }
+
+            // A queued turn can outlive a reset, eviction, or expiration.
+            session.TurnGate.Release();
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
+
     public (IReadOnlyList<ConversationMessage> History, Preferences Preferences) Snapshot(Session session)
     {
         lock (gate)
@@ -36,7 +55,7 @@ public sealed class SessionStore(ServerSettings settings, TimeProvider time) : I
     {
         lock (gate)
         {
-            if (!cache.TryGetValue(session.Id, out Session? current) || !ReferenceEquals(current, session))
+            if (!IsCurrent(session))
                 return;
             session.History = history.TakeLast(settings.MaxHistoryMessages).ToArray();
             session.Preferences = preferences;
@@ -51,6 +70,9 @@ public sealed class SessionStore(ServerSettings settings, TimeProvider time) : I
 
     public void Dispose() => cache.Dispose();
 
+    private bool IsCurrent(Session session) =>
+        cache.TryGetValue(session.Id, out Session? current) && ReferenceEquals(current, session);
+
     private sealed class CacheClock(TimeProvider time) : ISystemClock
     {
         public DateTimeOffset UtcNow => time.GetUtcNow();
@@ -59,7 +81,22 @@ public sealed class SessionStore(ServerSettings settings, TimeProvider time) : I
     public sealed class Session(Guid id)
     {
         public Guid Id { get; } = id;
+        internal SemaphoreSlim TurnGate { get; } = new(1, 1);
         internal IReadOnlyList<ConversationMessage> History { get; set; } = [];
         internal Preferences Preferences { get; set; } = new();
+    }
+
+    public sealed class Turn : IDisposable
+    {
+        private SemaphoreSlim? turnGate;
+
+        internal Turn(Session session)
+        {
+            Session = session;
+            turnGate = session.TurnGate;
+        }
+
+        public Session Session { get; }
+        public void Dispose() => Interlocked.Exchange(ref turnGate, null)?.Release();
     }
 }

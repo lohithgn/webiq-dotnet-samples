@@ -41,6 +41,7 @@ public static class EvidenceSet
             {
                 Content = string.Join("\n\n", retained.Select(passage => passage.Content)),
                 Passages = retained,
+                AssociatedQueries = previous.Queries().Union(source.Queries(), StringComparer.Ordinal).ToArray(),
                 Media = previous.Media ?? source.Media,
                 ContentSource = previous.ContentSource ?? source.ContentSource,
                 UpdatedAt = source.UpdatedAt ?? previous.UpdatedAt

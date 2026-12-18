@@ -143,6 +143,46 @@ public sealed class WebIqClientTests
         Assert.Equal(full[0].Content, Assert.Single(EvidenceSet.Merge([full[0], TestData.Source(new string('f', 3000))], 1)).Content);
     }
 
+    [Fact]
+    public void IdenticalPassagesShareTextButKeepEveryContributingQueryAcrossMerges()
+    {
+        var original = TestData.Source();
+        var merged = Assert.Single(EvidenceSet.Merge([original, original with { Query = "second query" }], 1));
+        var next = Assert.Single(EvidenceSet.Merge([merged, original with { Query = "third query" }], 1));
+
+        Assert.Equal(original.Content, next.Content);
+        Assert.NotNull(next.Passages);
+        Assert.Single(next.Passages);
+        Assert.Equal(new[] { original.Query, "second query", "third query" }, next.Queries());
+    }
+
+    [Fact]
+    public void EvidenceLimitsKeepUnicodeValidAtNormalizationAndMergeBoundaries()
+    {
+        var emoji = char.ConvertFromUtf32(0x1F3AC);
+        var text = new string('a', 2999) + emoji;
+        var normalized = Normalize(text);
+        Assert.Equal(text[..2999], normalized.Content);
+
+        var left = normalized with { Content = new string('b', 1498) + emoji + "tail" };
+        var right = normalized with { Query = "follow-up", Content = new string('c', 1700) };
+        var merged = Assert.Single(EvidenceSet.Merge([left, right], 1));
+        Assert.Equal(new string('b', 1498), merged.Content.Split('\n')[0]);
+        Assert.False(MovieModel.HasExcessiveCopying("An unrelated answer.", [normalized, merged]));
+        var exactFit = new string('d', 2998) + emoji;
+        Assert.Equal(exactFit, Normalize(exactFit).Content);
+
+        static Evidence Normalize(string content)
+        {
+            using var json = JsonDocument.Parse(JsonSerializer.Serialize(new
+            {
+                evidence = new { type = "text", content },
+                citations = new[] { new { title = "Film", url = "https://example.com/film" } }
+            }));
+            return Assert.Single(EvidenceSet.Normalize(json.RootElement, "initial"));
+        }
+    }
+
     private static PlannedQuery Query(string query, string mode = "lite") => new(query, "test", mode, 1);
     private static WebIqClient Client(HttpClient http, Func<CancellationToken, ValueTask<string>>? token = null) =>
         new(http, token ?? (_ => ValueTask.FromResult("mock-token")),

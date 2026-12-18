@@ -97,4 +97,36 @@ public sealed class ConfigAndSessionTests
         var latest = store.GetOrCreate(Guid.Empty);
         Assert.Same(latest, store.GetOrCreate(latest.Id));
     }
+
+    [Fact]
+    public async Task TurnWaitingIsCancelableAndDoesNotBlockAnotherSession()
+    {
+        using var store = new SessionStore(new(3000, 5, 2), TimeProvider.System);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var held = await store.BeginTurnAsync(Guid.Empty, deadline.Token);
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        var next = store.BeginTurnAsync(held.Session.Id, waiting.Token);
+        Assert.False(next.IsCompleted);
+        using var other = await store.BeginTurnAsync(Guid.Empty, deadline.Token);
+        Assert.NotEqual(held.Session.Id, other.Session.Id);
+        await waiting.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => next);
+    }
+
+    [Fact]
+    public async Task QueuedTurnStartsFreshAfterSessionDeletion()
+    {
+        using var store = new SessionStore(new(3000, 5, 2), TimeProvider.System);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var held = await store.BeginTurnAsync(Guid.Empty, deadline.Token);
+        store.Update(held.Session, [new("user", "Previous turn")], new());
+        var queued = store.BeginTurnAsync(held.Session.Id, deadline.Token);
+        Assert.False(queued.IsCompleted);
+        store.Delete(held.Session.Id);
+        held.Dispose();
+
+        using var fresh = await queued;
+        Assert.NotEqual(held.Session.Id, fresh.Session.Id);
+        Assert.Empty(store.Snapshot(fresh.Session).History);
+    }
 }

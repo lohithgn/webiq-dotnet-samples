@@ -70,5 +70,12 @@ internal static class JsonFields
         value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var field) ? field : default;
     public static string? Text(this JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString() : null;
     public static string? Text(this JsonElement value, string name) => value.Field(name).Text();
-    public static string Limit(this string value, int length) => value[..Math.Min(value.Length, length)];
+    public static string Limit(this string value, int length)
+    {
+        if (value.Length <= length)
+            return value;
+        if (length > 0 && char.IsSurrogatePair(value[length - 1], value[length]))
+            length--;
+        return value[..length];
+    }
 }

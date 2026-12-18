@@ -17,10 +17,12 @@ public sealed record ConversationMessage(string Role, string Content);
 public sealed record Media(string Type, string? ImageUrl = null, string? ThumbnailUrl = null, string? EmbeddingUrl = null);
 public sealed record Passage(string Query, string Content, string? Fingerprint = null);
 public sealed record Evidence(int Id, string Title, string Url, string Content, string Query,
-    string? ContentSource = null, string? UpdatedAt = null, Media? Media = null, IReadOnlyList<Passage>? Passages = null)
+    string? ContentSource = null, string? UpdatedAt = null, Media? Media = null, IReadOnlyList<Passage>? Passages = null,
+    IReadOnlyList<string>? AssociatedQueries = null)
 {
     public SourceMetadata Metadata() => new(Id, Title, Url, ContentSource, UpdatedAt, Media);
-    public string[] Queries() => (Passages?.Select(passage => passage.Query) ?? []).Prepend(Query).Distinct().ToArray();
+    public IReadOnlyList<string> Queries() => AssociatedQueries ??
+        (Passages?.Select(passage => passage.Query) ?? []).Prepend(Query).Distinct().ToArray();
 }
 
 // The UI only receives these metadata projections, never Evidence or Passage.

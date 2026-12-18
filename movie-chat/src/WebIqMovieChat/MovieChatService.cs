@@ -17,7 +17,8 @@ public sealed class MovieChatService(SessionStore sessions, IWebIqSearch webIq, 
         var started = Stopwatch.GetTimestamp();
         try
         {
-            var session = sessions.GetOrCreate(sessionId);
+            using var turn = await sessions.BeginTurnAsync(sessionId, cancellationToken);
+            var session = turn.Session;
             var (history, preferences) = sessions.Snapshot(session);
             var remaining = config.Planning.MaxTotalQueries;
             var planningStart = Stopwatch.GetTimestamp();

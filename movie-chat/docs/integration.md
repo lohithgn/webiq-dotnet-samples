@@ -6,7 +6,7 @@ Follow the [quick start](../README.md) first. Commands below are relative to the
 
 The browser connects to one ASP.NET Core process via Blazor Interactive Server. Razor components call `MovieChatService` through dependency injection. The service owns the query planner, Web IQ Auto retrieval and bounded session history, then generates a cited answer with Azure OpenAI. There is no separate JSON chat or delete API; the Blazor circuit carries UI events and receives rendered output.
 
-Tab `sessionStorage` stores an opaque session ID, not passages or a transcript. History and preferences live in a process-local sliding cache; the default inactivity TTL is 120 minutes, with up to 12 messages per session and a process cap of 1,024 entries. Refresh discards the on-screen transcript but can resume the same server context until expiry. Starting a new conversation deletes the cache entry and clears the UI and tab identifier. Restarting discards server state; expiration does not retroactively clear already rendered metadata or logs.
+Tab `sessionStorage` stores an opaque session ID, not passages or a transcript. History and preferences live in a process-local sliding cache; the default inactivity TTL is 120 minutes, with up to 12 messages per session and a process cap of 1,024 entries. Turns sharing a session run one at a time so each turn sees the last completed update. Refresh discards the on-screen transcript but can resume the same server context until expiry. Starting a new conversation deletes the cache entry and clears the UI and tab identifier. Restarting discards server state; expiration does not retroactively clear already rendered metadata or logs.
 
 ## Prerequisites
 
@@ -71,7 +71,7 @@ The planner decides `use_stored_preferences` in its first model call, including 
 
 1. The planner receives the message, saved preferences, UTC date, and at most six prior messages clipped to 2,000 characters, using the [checked-in Web IQ guidance](../src/WebIqMovieChat/Prompts/webiq-query-guidance.txt). History resolves references, not factual claims.
 2. The service validates and deduplicates planned queries, then issues `POST /v3/auto` with the selected mode and web, news, image, and video filters. It reads typed `results[].evidence` with their own `citations`, omitting unsafe, malformed, unsupported, or explicitly adult results.
-3. Iterative planning can identify gaps and issue more queries with accumulated evidence. The server merges same-URL passages; up to eight distinct passages share a cap of 3,000 UTF-16 code units per URL. Evidence is ordered round-robin by query before applying the source cap. Passages are only used during this turn.
+3. Iterative planning can identify gaps and issue more queries with accumulated evidence. The server merges same-URL passages; up to eight distinct passages share a cap of 3,000 UTF-16 code units per URL. Truncation does not split surrogate pairs. The source retains each contributing query even when several return identical text. Evidence is ordered round-robin by query before applying the source cap. Passages are only used during this turn.
 4. The answer model returns structured JSON with a message, citation IDs and updated preferences. The service checks the answer before committing it and only passes metadata into the UI. It retains cited sources and sources with media; Debug includes metadata for every source used.
 
 ### Rate limiting and retries
