@@ -1,0 +1,176 @@
+@page "/"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<PageTitle>Web IQ + Foundry Voice Agent</PageTitle>
+
+<div class="shell" @ref="_root">
+    <header class="masthead">
+        <a href="/" class="brand" aria-label="Foundry Voice Agent home">
+            <span class="brand-icon" aria-hidden="true">wi</span>
+            <h1>Web IQ + Foundry Voice Agent</h1>
+        </a>
+    </header>
+    <main>
+        <p class="intro">Get a live news briefing from Microsoft Foundry. Speak or type a question, interrupt an answer, and explore evidence from Web IQ.</p>
+        @if (_setup is not null)
+        {
+            <div class="notice" role="alert">@_setup</div>
+        }
+        @if (_error is not null)
+        {
+            <div class="notice problem" role="alert">@_error</div>
+        }
+        @if (_diagnostics && Connected)
+        {
+            <p class="notice">Performance logging is enabled on the server.</p>
+        }
+        <div class="workbench">
+            <section class="card conversation" aria-label="Conversation">
+                <div class="stage" data-state="@_state" aria-busy="@(_state == "connecting" ? "true" : "false")">
+                    <div class="state" role="status"><span aria-hidden="true"></span>@StateLabel</div>
+                    <div class="orb" aria-hidden="true">
+                        @for (var bar = 0; bar < 9; bar++)
+                        {
+                            <i></i>
+                        }
+                    </div>
+                    <p class="caption">@Caption</p>
+                    <div class="controls" role="group" aria-label="Session controls">
+                        @if (_state == "connecting")
+                        {
+                            <button @onclick="EndAsync">Cancel connection</button>
+                        }
+                        else if (Connected)
+                        {
+                            @if (_speech)
+                            {
+                                <button aria-pressed="@(_muted ? "true" : "false")" @onclick="MuteAsync">@(_muted ? "Unmute microphone" : "Mute microphone")</button>
+                            }
+                            <button disabled="@(_state == "listening")" @onclick="InterruptAsync">Stop speaking</button>
+                            <button class="danger" @onclick="EndAsync">End session</button>
+                        }
+                        else
+                        {
+                            <button class="primary" data-audio-gesture disabled="@(!CanAsk)" @onclick="StartSpeechAsync">Start speech mode</button>
+                        }
+                    </div>
+                    <p class="fineprint">@(_speech && Connected ? "Your microphone streams during this session only." : "Speech mode needs microphone permission. Headphones help prevent echo.")</p>
+                </div>
+                <div class="suggestions">
+                    <span class="eyebrow">Suggested questions</span>
+                    <div class="chips">
+                        @foreach (var prompt in Suggestions)
+                        {
+                            <button data-audio-gesture disabled="@(!CanAsk)" @onclick="() => AskAsync(prompt.Question)">@prompt.Label <span aria-hidden="true">↗</span></button>
+                        }
+                    </div>
+                </div>
+                <section class="transcript-section" aria-label="Conversation transcript">
+                    <div class="transcript-title">
+                        <span class="eyebrow">Live transcript</span>
+                        <span class="fineprint">@Clock</span>
+                    </div>
+                    <div class="transcript" role="log" aria-live="polite" aria-relevant="additions text" @ref="_transcript">
+                        @if (_messages.Count == 0)
+                        {
+                            <p class="fineprint">Questions and answers appear here. References selected by the agent follow the spoken answer.</p>
+                        }
+                        @foreach (var message in _messages)
+                        {
+                            <article @key="message" class="message @(message.Role == "user" ? "human" : "assistant")">
+                                <span class="eyebrow">@(message.Role == "user" ? "You" : "Web IQ briefing")</span>
+                                @if (message.Text.Length > 0)
+                                {
+                                    <p>@message.Text</p>
+                                }
+                                @if (message.Interrupted)
+                                {
+                                    <p class="fineprint">Interrupted; the transcript may include words you did not hear.</p>
+                                }
+                                @if (message.Sources.Count > 0)
+                                {
+                                    <div class="reference-links" aria-label="References for this answer">
+                                        @foreach (var source in message.Sources)
+                                        {
+                                            <a href="@source.Url" title="@source.Title" target="_blank" rel="noopener noreferrer">@(source.Publisher ?? source.Domain)</a>
+                                        }
+                                    </div>
+                                }
+                                else if (CitationLabel(message.CitationState) is { } referenceStatus)
+                                {
+                                    <p class="fineprint">@referenceStatus</p>
+                                }
+                            </article>
+                        }
+                    </div>
+                </section>
+                <form class="composer" data-audio-gesture @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+                    <label class="sr-only" for="question">Type a news question</label>
+                    <input id="question" type="text" maxlength="1000" placeholder="Type a question…" autocomplete="off" disabled="@(!CanAsk)" @bind="_question" @bind:event="oninput" />
+                    <button class="primary" type="submit" disabled="@(!CanAsk || string.IsNullOrWhiteSpace(_question))">Ask <span aria-hidden="true">↑</span></button>
+                </form>
+                <p class="composer-note fineprint">Text mode leaves your microphone off and still plays spoken answers.</p>
+            </section>
+            <aside class="card evidence" aria-label="Web IQ evidence">
+                <section class="tools" aria-labelledby="activity-title">
+                    <div class="section-heading">
+                        <h2 id="activity-title">Live tool activity</h2><span class="badge">Server timing</span>
+                    </div>
+                    <p class="fineprint">Search round-trip timing excludes model and audio time. Citation validation is timed separately.</p>
+                    @if (_activity.Count == 0)
+                    {
+                        <p class="fineprint">No tool calls yet.</p>
+                    }
+                    <ol class="tool-list" aria-live="polite">
+                        @foreach (var call in _activity)
+                        {
+                            <li @key="call">
+                                <div><strong>@ToolName(call.Tool)</strong><span>@Duration(call.DurationMs)</span></div>
+                                <small>@ActivityLabel(call.State)@TimingSuffix(call)</small>
+                                @if (!string.IsNullOrWhiteSpace(call.Query))
+                                {
+                                    <p class="tool-query">@call.Query</p>
+                                }
+                            </li>
+                        }
+                    </ol>
+                </section>
+                <section class="sources" aria-labelledby="sources-title">
+                    <div class="section-heading">
+                        <h2 id="sources-title">Live sources</h2><span class="badge">@_sources.Count</span>
+                    </div>
+                    <p class="fineprint" role="status">@_sourceStatus</p>
+                    @if (_sources.Count == 0)
+                    {
+                        <div class="source-empty"><span aria-hidden="true">⌕</span><p>Search results will appear here when the agent uses Web IQ.</p></div>
+                    }
+                    else
+                    {
+                        <ol class="source-list">
+                            @foreach (var source in _sources)
+                            {
+                                <li>
+                                    <div class="source-meta"><span>@(source.Publisher ?? source.Domain)</span>
+                                        @if (_selected.Contains(source.Id))
+                                        {
+                                            <span class="badge">Referenced</span>
+                                        }
+                                    </div>
+                                    <a href="@source.Url" target="_blank" rel="noopener noreferrer">@source.Title <span aria-hidden="true">↗</span></a>
+                                    @if (DateLabel(source) is { } date)
+                                    {
+                                        <small>@date</small>
+                                    }
+                                </li>
+                            }
+                        </ol>
+                    }
+                    <p class="evidence-note fineprint">References are selected by the model, not independently verified. Publication, update, and crawl dates describe different events.</p>
+                </section>
+            </aside>
+        </div>
+        <footer class="fineprint">This sample does not save recordings or transcripts. Audio and questions go to Azure, and search queries go to Web IQ. Check important claims against the original sources.</footer>
+    </main>
+</div>

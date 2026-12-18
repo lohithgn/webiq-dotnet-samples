@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/FoundryVoiceAgent/FoundryVoiceAgent.csproj" />
+  <Project Path="tests/FoundryVoiceAgent.Tests/FoundryVoiceAgent.Tests.csproj" />
+</Solution>
