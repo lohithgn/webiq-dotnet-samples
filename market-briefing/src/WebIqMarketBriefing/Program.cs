@@ -1,6 +1,9 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Azure.Identity;
+using Spectre.Console;
 
 if (args.Length == 1 && args[0] is "--help" or "-h")
 {
@@ -12,10 +15,13 @@ if (args.Length == 1 && args[0] is "--help" or "-h")
           --region REGION         Web IQ market region (default: US)
           --webiq-auth MODE       api-key or entra (default: api-key)
           --output PATH           Markdown destination (default: market-briefing.md)
+          --no-preview            Write the report without rendering it in the console
         """);
     return 0;
 }
 
+Console.OutputEncoding = Encoding.UTF8;
+var errors = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
@@ -46,21 +52,26 @@ try
     var queries = options.Queries.Count == 0 ? Briefing.BuildQueries(options.Topic, start, end) : options.Queries;
     var output = Path.GetFullPath(options.Output);
 
-    Console.WriteLine($"Retrieving evidence for {queries.Count} queries...");
-    var evidence = await service.RetrieveAsync(queries, options.MaxResults, options.Region, webKey,
-        credential, cancellation.Token);
+    var ui = new BriefingConsole(AnsiConsole.Console, animate: Console.IsErrorRedirected);
+    var timer = Stopwatch.StartNew();
+    ui.Summary(options, queries, start, end);
+
+    var evidence = await ui.StepAsync($"Searching Web IQ ({queries.Count} queries)", () =>
+        service.RetrieveAsync(queries, options.MaxResults, options.Region, webKey, credential, cancellation.Token));
     if (evidence.Count == 0)
         throw new InvalidOperationException("Web IQ returned no usable evidence.");
 
-    Console.WriteLine($"Retrieved {evidence.Count} unique sources. Generating report...");
-    var body = await service.GenerateAsync(settings, modelKey, options.Topic, start, end, evidence, cancellation.Token);
+    var body = await ui.StepAsync($"Generating briefing from {evidence.Count} sources", () =>
+        service.GenerateAsync(settings, modelKey, options.Topic, start, end, evidence, cancellation.Token));
     await Briefing.WriteAsync(new FileInfo(output), options.Topic, start, end, body, evidence, cancellation.Token);
-    Console.WriteLine($"Wrote {output}");
+    if (options.Preview)
+        ui.Preview(await File.ReadAllTextAsync(output, cancellation.Token));
+    ui.Done(output, evidence.Count, timer.Elapsed);
     return 0;
 }
 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
 {
-    Console.Error.WriteLine("Cancelled.");
+    errors.MarkupLine("[yellow]Cancelled.[/]");
     return 130;
 }
 catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException
@@ -74,6 +85,6 @@ catch (Exception error) when (error is ArgumentException or IOException or Unaut
         JsonException => "Configuration or service response contains invalid JSON or unexpected field types.",
         _ => error.Message
     };
-    Console.Error.WriteLine($"Error: {message}");
+    BriefingConsole.Error(errors, message);
     return 1;
 }

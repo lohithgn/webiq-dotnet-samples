@@ -47,7 +47,7 @@ dotnet run --project ./src/WebIqMarketBriefing -- "North American energy market"
 
 User secrets are stored unencrypted in your user profile, outside the repository; they are a development convenience, not a secret vault. In CI or production, set the same keys as environment variables, for example `$env:WEBIQ_API_KEY = "..."` or `export WEBIQ_API_KEY="..."`. An environment variable that is set but blank overrides a user secret and is reported as missing.
 
-Open the resulting Markdown in your editor. The first run restores NuGet dependencies.
+The CLI shows a run summary and progress, renders the finished briefing in the terminal, and prints the report path. Open the Markdown file in your editor for clickable citations. The first run restores NuGet dependencies.
 
 ## How it works
 
@@ -56,13 +56,14 @@ Open the resulting Markdown in your editor. The first run restores NuGet depende
 3. Selects up to 18 unique source URLs round-robin across searches, preserving rank within each result group. Empty and exhausted groups are skipped.
 4. Uses the Azure OpenAI .NET SDK to ask the model to write from that evidence only. Checks that generation finished and that numeric citations refer to supplied evidence.
 5. Writes a Markdown report with linked citations and a Sources list containing titles, URLs, and publisher and update metadata when provided. The Sources list does not include passage excerpts.
+6. Renders the report in the terminal with [Spectre.Console](https://spectreconsole.net/) and the [MDView.Renderer](https://www.nuget.org/packages/MDView.Renderer) Markdown package, unless `--no-preview` is set. The preview omits the report's HTML source anchors; citation numbers still match the Sources list. The console output is a .NET addition to the upstream sample.
 
 ## Limitations
 
 - Citation validation does not prove that every factual claim is cited or supported. Review the original sources before relying on a briefing.
 - Passages are extracts, not full documents. Dates in generated queries do not guarantee results were published within the reporting window.
 - Retrieved content and model responses are untrusted. The sample escapes displayed metadata and accepts square brackets in model text only for numeric citations, rejecting Markdown image syntax and reference definitions. These checks are not a general-purpose sanitizer.
-- Diagnostics go to stderr and include full queries and source URLs. Review logs and reports for sensitive terms and parameters before sharing.
+- Diagnostics go to stderr and include full queries and source URLs. The progress spinner animates only when stderr is redirected, so diagnostics don't interleave with it. Review logs and reports for sensitive terms and parameters before sharing.
 - Retries are bounded, but a run can take several minutes. Retrieval or generation failures leave an existing report unchanged.
 
 ## Options
@@ -77,6 +78,7 @@ Run `dotnet run --project src/WebIqMarketBriefing -- --help` for usage.
 | `--region REGION` | Web IQ market region | `US` |
 | `--webiq-auth MODE` | `api-key` or certificate-based `entra` | `api-key` |
 | `--output PATH` | Markdown destination | `market-briefing.md` |
+| `--no-preview` | Write the report without rendering it in the terminal | Preview on |
 
 ```text
 dotnet run --project src/WebIqMarketBriefing -- "Energy market" --query "Natural gas price developments" --query "US electricity reliability"

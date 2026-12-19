@@ -3,7 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.UserSecrets;
 
 internal sealed record Options(string Topic, int LookbackDays, int MaxResults, IReadOnlyList<string> Queries,
-    string Region, string Auth, string Output)
+    string Region, string Auth, string Output, bool Preview = true)
 {
     internal static Options Parse(string[] args)
     {
@@ -13,6 +13,7 @@ internal sealed record Options(string Topic, int LookbackDays, int MaxResults, I
         var region = "US";
         var auth = "api-key";
         var output = "market-briefing.md";
+        var preview = true;
         var queries = new List<string>();
         for (var index = 0; index < args.Length; index++)
         {
@@ -20,6 +21,12 @@ internal sealed record Options(string Topic, int LookbackDays, int MaxResults, I
             if (!arg.StartsWith("--", StringComparison.Ordinal) && topic is null)
             {
                 topic = arg;
+                continue;
+            }
+
+            if (arg == "--no-preview")
+            {
+                preview = false;
                 continue;
             }
 
@@ -53,7 +60,7 @@ internal sealed record Options(string Topic, int LookbackDays, int MaxResults, I
         if (topic is not null && string.IsNullOrWhiteSpace(topic))
             throw new ArgumentException("The topic cannot be empty.");
 
-        return new(topic ?? "North American energy market", days, count, queries, region, auth, output);
+        return new(topic ?? "North American energy market", days, count, queries, region, auth, output, preview);
     }
 }
 

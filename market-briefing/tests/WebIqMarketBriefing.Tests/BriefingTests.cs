@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Azure.Core;
 using Microsoft.Extensions.Configuration;
+using Spectre.Console.Testing;
 using Xunit;
 
 public sealed class BriefingTests
@@ -396,7 +397,51 @@ public sealed class BriefingTests
         Assert.Equal(["news", "risks"], options.Queries);
         Assert.Equal(10, options.MaxResults);
         Assert.Equal("entra", options.Auth);
+        Assert.True(options.Preview);
+        Assert.False(Options.Parse(["Energy", "--no-preview", "--region", "GB"]).Preview);
         Assert.Throws<ArgumentException>(() => Options.Parse(["--max-results", "11"]));
+    }
+
+    [Fact]
+    public void ConsolePreviewRendersReportTextLiterallyWithoutAnchorsOrEntities()
+    {
+        var console = new TestConsole().Width(200);
+        new BriefingConsole(console, animate: false).Preview("""
+            # Energy Briefing
+
+            - **Supply** [red]not markup[/] grew [[1]](#source-1).
+
+            1. <a id="source-1"></a>[Grid &amp; Gas &lt;Weekly&gt; \[Q4\]](https://example.com/1)
+            """);
+
+        var output = console.Output;
+        Assert.Contains("Energy Briefing", output);
+        Assert.Contains("[red]not markup[/]", output);
+        Assert.Contains("[1]", output);
+        Assert.Contains("Grid & Gas <Weekly> [Q4]", output);
+        Assert.DoesNotContain("<a id=", output);
+        Assert.DoesNotContain("&amp;", output);
+        Assert.DoesNotContain("HtmlEntityInline", output);
+    }
+
+    [Fact]
+    public async Task ConsoleSummaryAndResultShowUntrustedTextLiterally()
+    {
+        var console = new TestConsole().Width(200);
+        var ui = new BriefingConsole(console, animate: false);
+        ui.Summary(Options.Parse(["Energy [bold]", "--query", "[link=x]q[/]"]), ["[link=x]q[/]"], Start, End);
+        Assert.Equal(3, await ui.StepAsync("Searching Web IQ", () => Task.FromResult(3)));
+        var path = Path.Combine(Path.GetTempPath(), "brief [1].md");
+        ui.Done(path, 3, TimeSpan.FromSeconds(2));
+        BriefingConsole.Error(console, "bad [value]");
+
+        var output = console.Output;
+        Assert.Contains("Energy [bold]", output);
+        Assert.Contains("[link=x]q[/]", output);
+        Assert.Contains("Searching Web IQ", output);
+        Assert.Contains(path, output);
+        Assert.Contains("3 sources", output);
+        Assert.Contains("Error: bad [value]", output);
     }
 
     private static Evidence Source(int id) => new($"Source {id}", $"https://example.com/{id}", "Passage",
