@@ -12,16 +12,21 @@ Console.CancelKeyPress += (_, e) =>
 
 Console.OutputEncoding = Encoding.UTF8;
 var errors = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
+// Spectre's default detection also treats a redirected stderr as non-interactive; only stdin/stdout matter here.
+var output = AnsiConsole.Create(new AnsiConsoleSettings
+{
+    Interactive = Console.IsInputRedirected || Console.IsOutputRedirected ? InteractionSupport.No : InteractionSupport.Yes
+});
 using var http = AutoClient.CreateHttpClient();
 return await ClaimCheckCli.RunAsync(
-    args, AnsiConsole.Console, errors, !Console.IsOutputRedirected,
+    args, output, errors, !Console.IsOutputRedirected,
     ReadApiKey, new AutoClient(http), cancellation.Token);
 
-// The exact environment variable wins; user secrets are loaded only as a fallback.
+// The environment variable wins when set (even if blank, so validation rejects it); user secrets are only a fallback.
 static string? ReadApiKey()
 {
     var value = Environment.GetEnvironmentVariable("WEBIQ_API_KEY");
-    if (!string.IsNullOrWhiteSpace(value))
+    if (value is not null)
         return value;
     try
     {
