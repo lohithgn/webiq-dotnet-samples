@@ -29,7 +29,7 @@ public static class Cli
     {
         string? value = environment(name);
         if (string.IsNullOrWhiteSpace(value) || value.StartsWith('<'))
-            throw new SampleException($"Set {name} to a non-placeholder value before running.");
+            throw new SampleException($"Set {name} to a non-placeholder value (.NET user secret or environment variable) before running.");
         return value;
     }
 

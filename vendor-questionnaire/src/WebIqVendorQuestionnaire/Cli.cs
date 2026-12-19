@@ -46,7 +46,7 @@ internal static class Cli
                     "disabled; this sample does not save results.");
             var apiKey = getApiKey();
             if (string.IsNullOrWhiteSpace(apiKey))
-                throw new ArgumentException("Set WEBIQ_API_KEY to a Web IQ API key with Browse access.");
+                throw new ArgumentException("Set WEBIQ_API_KEY to a Web IQ API key with Browse access, as a .NET user secret or an environment variable.");
             var vendor = Config.LoadVendor(options.VendorPath);
             var questions = Config.LoadQuestions(options.QuestionsPath);
             Config.CheckRequestCount(vendor, questions);

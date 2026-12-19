@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Azure.Identity;
+using Microsoft.Extensions.Configuration;
 
 if (args.Length == 1 && args[0] is "--help" or "-h")
 {
@@ -26,15 +27,23 @@ Console.CancelKeyPress += (_, e) =>
 
 try
 {
+    // Environment variables override user secrets, so existing environment-based setups keep working.
+    var configuration = new ConfigurationBuilder()
+        .AddUserSecrets(typeof(Program).Assembly, optional: true)
+        .AddEnvironmentVariables()
+        .Build();
+    string RequireSetting(string name) => configuration[name] is { } value && !string.IsNullOrWhiteSpace(value)
+        ? value : throw new ArgumentException($"Set {name} as a .NET user secret or an environment variable before running.");
+
     var options = Options.Parse(args);
-    var webKey = options.Auth == "api-key" ? RequireEnvironment("WEBIQ_API_KEY") : null;
-    var modelKey = RequireEnvironment("AZURE_OPENAI_API_KEY");
+    var webKey = options.Auth == "api-key" ? RequireSetting("WEBIQ_API_KEY") : null;
+    var modelKey = RequireSetting("AZURE_OPENAI_API_KEY");
     var settings = ModelSettings.Load(options.Config);
     using var certificate = options.Auth == "entra" ? CertificateFile.Load(
-        RequireEnvironment("AZURE_CLIENT_CERTIFICATE_PATH"),
-        Environment.GetEnvironmentVariable("AZURE_CLIENT_CERTIFICATE_PASSWORD")) : null;
+        RequireSetting("AZURE_CLIENT_CERTIFICATE_PATH"),
+        configuration["AZURE_CLIENT_CERTIFICATE_PASSWORD"]) : null;
     var credential = certificate is null ? null : new ClientCertificateCredential(
-        RequireEnvironment("AZURE_TENANT_ID"), RequireEnvironment("AZURE_CLIENT_ID"), certificate);
+        RequireSetting("AZURE_TENANT_ID"), RequireSetting("AZURE_CLIENT_ID"), certificate);
 
     using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
     {
@@ -77,7 +86,3 @@ catch (Exception error) when (error is ArgumentException or IOException or Unaut
     Console.Error.WriteLine($"Error: {message}");
     return 1;
 }
-
-static string RequireEnvironment(string name) =>
-    Environment.GetEnvironmentVariable(name) is { } value && !string.IsNullOrWhiteSpace(value)
-        ? value : throw new ArgumentException($"Set {name} before running.");

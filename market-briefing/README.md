@@ -30,6 +30,17 @@ export AZURE_OPENAI_API_KEY="<your Azure OpenAI API key>"
 dotnet run --project ./src/WebIqMarketBriefing -- "North American energy market" --output ./reports/energy-briefing.md
 ```
 
+Optionally, store the keys once as [.NET user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) instead of setting them in each shell. Environment variables still take precedence. This option is a .NET addition to the upstream sample.
+
+```powershell
+@{
+  WEBIQ_API_KEY        = (Read-Host "Web IQ API key" -MaskInput)
+  AZURE_OPENAI_API_KEY = (Read-Host "Azure OpenAI API key" -MaskInput)
+} | ConvertTo-Json | dotnet user-secrets set --project .\src\WebIqMarketBriefing
+```
+
+User secrets are stored unencrypted in your user profile, outside the repository; they are a development convenience, not a secret vault. The Entra settings in [docs/authentication.md](docs/authentication.md) can be stored the same way.
+
 Open the resulting Markdown in your editor. The first run restores NuGet dependencies.
 
 ## How it works
