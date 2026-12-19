@@ -162,6 +162,14 @@ public sealed class EvidenceTests
     }
 
     [Fact]
+    public void SourceUrlsAreRenderedLiterallyWithoutEmojiSubstitution()
+    {
+        const string url = "https://a.example/:smile:/[x]";
+        var text = Render(Result("Evidence.", url));
+        Assert.Matches($@"URL\s+{Regex.Escape(url)}", text);
+    }
+
+    [Fact]
     public void EmptySelectionDoesNotMakeAClaim() =>
         Assert.Contains("does not confirm or refute", Render());
 

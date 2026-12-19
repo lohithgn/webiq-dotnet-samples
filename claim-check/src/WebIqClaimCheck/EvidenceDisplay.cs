@@ -50,7 +50,7 @@ internal static class EvidenceDisplay
                 var sources = new Grid().AddColumn(new GridColumn().NoWrap().PadRight(2)).AddColumn();
                 sources.AddRow(new Markup($"[bold]Source {++sourceIndex}[/]"),
                     new Text(TerminalText.Clean(source.Title ?? "(title not provided)"), new Style(decoration: Decoration.Bold)));
-                sources.AddRow(new Markup("[grey]URL[/]"), new Markup($"[deepskyblue1 link={Markup.Escape(source.Url)}]{Markup.Escape(source.Url)}[/]"));
+                sources.AddRow(new Markup("[grey]URL[/]"), new Paragraph(source.Url, new Style(Color.DeepSkyBlue1), new Link(source.Url)));
                 sources.AddRow(new Markup("[grey]Content source[/]"), new Text(TerminalText.Clean(source.ContentSource ?? "not provided")));
                 sources.AddRow(new Markup("[grey]Last updated[/]"), Freshness(source.LastUpdatedAt, now));
                 sources.AddRow(new Markup("[grey]Crawled[/]"), Freshness(source.CrawledAt, now));
