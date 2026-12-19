@@ -21,6 +21,9 @@ string? Setting(string name)
     }
     catch (Exception ex) when (ex is InvalidDataException or FormatException or IOException or UnauthorizedAccessException)
     {
+        // The certificate password is optional, so it must not fail a run that has every required setting in the environment.
+        if (name == "AZURE_CLIENT_CERTIFICATE_PASSWORD")
+            return null;
         throw new SampleException($"Could not read .NET user secrets. Check that secrets.json is valid JSON, or set {name} as an environment variable.");
     }
     return secrets[name];

@@ -29,7 +29,7 @@ try
 {
     // The exact environment variable wins when set (even if blank, so validation rejects it); user secrets are a lazy fallback.
     IConfiguration? secrets = null;
-    string? Setting(string name)
+    string? Setting(string name, bool optional = false)
     {
         var value = Environment.GetEnvironmentVariable(name);
         if (value is not null)
@@ -42,6 +42,9 @@ try
         }
         catch (Exception ex) when (ex is InvalidDataException or FormatException or IOException or UnauthorizedAccessException)
         {
+            // An optional setting must not fail a run that has every required setting in the environment.
+            if (optional)
+                return null;
             throw new ArgumentException($"Could not read .NET user secrets. Check that secrets.json is valid JSON, or set {name} as an environment variable.");
         }
         return secrets[name];
@@ -55,7 +58,7 @@ try
     var settings = ModelSettings.Load(options.Config);
     using var certificate = options.Auth == "entra" ? CertificateFile.Load(
         RequireSetting("AZURE_CLIENT_CERTIFICATE_PATH"),
-        Setting("AZURE_CLIENT_CERTIFICATE_PASSWORD")) : null;
+        Setting("AZURE_CLIENT_CERTIFICATE_PASSWORD", optional: true)) : null;
     var credential = certificate is null ? null : new ClientCertificateCredential(
         RequireSetting("AZURE_TENANT_ID"), RequireSetting("AZURE_CLIENT_ID"), certificate);
 
