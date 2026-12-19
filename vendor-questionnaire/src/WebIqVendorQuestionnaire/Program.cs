@@ -21,11 +21,11 @@ finally
     Console.CancelKeyPress -= onCancel;
 }
 
-// The exact environment variable wins; user secrets are loaded only as a fallback.
+// The exact environment variable wins when set (even if blank, so validation rejects it); user secrets are only a fallback.
 static string? ReadApiKey()
 {
     var value = Environment.GetEnvironmentVariable("WEBIQ_API_KEY");
-    if (!string.IsNullOrWhiteSpace(value))
+    if (value is not null)
         return value;
     try
     {

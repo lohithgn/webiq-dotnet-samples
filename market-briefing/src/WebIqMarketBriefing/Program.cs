@@ -27,12 +27,12 @@ Console.CancelKeyPress += (_, e) =>
 
 try
 {
-    // The exact environment variable wins; user secrets are loaded lazily only as a fallback.
+    // The exact environment variable wins when set (even if blank, so validation rejects it); user secrets are a lazy fallback.
     IConfiguration? secrets = null;
     string? Setting(string name)
     {
         var value = Environment.GetEnvironmentVariable(name);
-        if (!string.IsNullOrWhiteSpace(value))
+        if (value is not null)
             return value;
         try
         {
