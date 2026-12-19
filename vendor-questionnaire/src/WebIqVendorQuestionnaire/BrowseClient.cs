@@ -63,7 +63,7 @@ internal sealed class BrowseClient
         Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         if (string.IsNullOrWhiteSpace(apiKey))
-            throw new ArgumentException("Set WEBIQ_API_KEY to a Web IQ API key with Browse access.");
+            throw new ArgumentException("Set WEBIQ_API_KEY to a Web IQ API key with Browse access, as a .NET user secret or an environment variable.");
         apiKey = apiKey.Trim();
         if (apiKey.Any(character => character is < '!' or > '~'))
             throw new ArgumentException("WEBIQ_API_KEY contains whitespace or invalid header characters.");

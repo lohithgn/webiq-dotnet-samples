@@ -57,6 +57,19 @@ For macOS/Linux, use `/` in command paths and `export NAME=value` for environmen
 variables. The application arguments are otherwise identical; preserve the double
 quotes inside ETags. Environment variables are a secret-delivery mechanism, not a vault.
 
+Optionally, any of these settings (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
+`AZURE_CLIENT_CERTIFICATE_PATH`, `AZURE_CLIENT_CERTIFICATE_PASSWORD`,
+`WEBIQ_BILLING_ACCOUNT_ID`, `WEBIQ_API_KEY`) can be stored once as
+[.NET user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets);
+an environment variable with the same name takes precedence. This is a .NET
+addition to the upstream sample. User secrets are stored unencrypted in your user
+profile, outside the repository, so they are a development convenience, not a vault:
+
+```powershell
+@{ WEBIQ_API_KEY = (Read-Host "Web IQ API key" -MaskInput) } | ConvertTo-Json |
+  dotnet user-secrets set --project src\WebIqScopes
+```
+
 ## Scenario 1: create and manage scopes
 
 ```powershell

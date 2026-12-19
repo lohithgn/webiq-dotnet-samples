@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Azure.Identity;
+using Microsoft.Extensions.Configuration;
 
 if (args.Length == 1 && args[0] is "--help" or "-h")
 {
@@ -26,15 +27,40 @@ Console.CancelKeyPress += (_, e) =>
 
 try
 {
+    // The exact environment variable wins when set (even if blank, so validation rejects it); user secrets are a lazy fallback.
+    IConfiguration? secrets = null;
+    string? Setting(string name, bool optional = false)
+    {
+        var value = Environment.GetEnvironmentVariable(name);
+        if (value is not null)
+            return value;
+        try
+        {
+            secrets ??= new ConfigurationBuilder()
+                .AddUserSecrets(typeof(Program).Assembly, optional: true)
+                .Build();
+        }
+        catch (Exception ex) when (ex is InvalidDataException or FormatException or IOException or UnauthorizedAccessException)
+        {
+            // An optional setting must not fail a run that has every required setting in the environment.
+            if (optional)
+                return null;
+            throw new ArgumentException($"Could not read .NET user secrets. Check that secrets.json is valid JSON, or set {name} as an environment variable.");
+        }
+        return secrets[name];
+    }
+    string RequireSetting(string name) => Setting(name) is { } value && !string.IsNullOrWhiteSpace(value)
+        ? value : throw new ArgumentException($"Set {name} as a .NET user secret or an environment variable before running.");
+
     var options = Options.Parse(args);
-    var webKey = options.Auth == "api-key" ? RequireEnvironment("WEBIQ_API_KEY") : null;
-    var modelKey = RequireEnvironment("AZURE_OPENAI_API_KEY");
+    var webKey = options.Auth == "api-key" ? RequireSetting("WEBIQ_API_KEY") : null;
+    var modelKey = RequireSetting("AZURE_OPENAI_API_KEY");
     var settings = ModelSettings.Load(options.Config);
     using var certificate = options.Auth == "entra" ? CertificateFile.Load(
-        RequireEnvironment("AZURE_CLIENT_CERTIFICATE_PATH"),
-        Environment.GetEnvironmentVariable("AZURE_CLIENT_CERTIFICATE_PASSWORD")) : null;
+        RequireSetting("AZURE_CLIENT_CERTIFICATE_PATH"),
+        Setting("AZURE_CLIENT_CERTIFICATE_PASSWORD", optional: true)) : null;
     var credential = certificate is null ? null : new ClientCertificateCredential(
-        RequireEnvironment("AZURE_TENANT_ID"), RequireEnvironment("AZURE_CLIENT_ID"), certificate);
+        RequireSetting("AZURE_TENANT_ID"), RequireSetting("AZURE_CLIENT_ID"), certificate);
 
     using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
     {
@@ -77,7 +103,3 @@ catch (Exception error) when (error is ArgumentException or IOException or Unaut
     Console.Error.WriteLine($"Error: {message}");
     return 1;
 }
-
-static string RequireEnvironment(string name) =>
-    Environment.GetEnvironmentVariable(name) is { } value && !string.IsNullOrWhiteSpace(value)
-        ? value : throw new ArgumentException($"Set {name} before running.");

@@ -32,6 +32,18 @@ export WEBIQ_API_KEY="<your Web IQ API key>"
 dotnet run --project ./src/WebIqVendorQuestionnaire
 ```
 
+### Optional: .NET user secrets
+
+Instead of setting `WEBIQ_API_KEY` in each shell, you can store it once as a [.NET user secret](https://learn.microsoft.com/aspnet/core/security/app-secrets) without typing it on the command line. An environment variable still takes precedence. This option is a .NET addition to the upstream sample.
+
+```powershell
+@{ WEBIQ_API_KEY = (Read-Host "Web IQ API key" -MaskInput) } | ConvertTo-Json |
+  dotnet user-secrets set --project .\src\WebIqVendorQuestionnaire
+dotnet run --project .\src\WebIqVendorQuestionnaire
+```
+
+User secrets are stored unencrypted in your user profile, outside the repository. They are a development convenience, not a secret vault. Remove the key with `dotnet user-secrets remove WEBIQ_API_KEY --project .\src\WebIqVendorQuestionnaire`.
+
 [vendor.json](vendor.json) lists Microsoft's public trust and compliance pages. [questions.json](questions.json) asks about data location, retention after a contract ends, certifications, encryption, subprocessors, breach notification, deletion requests, and use of customer data for AI training.
 
 Keep keys out of source control and use an approved secret store in production. Web IQ also supports Microsoft Entra ID; see [Authentication](https://learn.microsoft.com/en-us/web-iq/get-started/authentication).
