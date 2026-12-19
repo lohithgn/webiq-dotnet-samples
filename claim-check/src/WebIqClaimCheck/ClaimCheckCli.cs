@@ -1,3 +1,5 @@
+using Spectre.Console;
+
 namespace WebIqClaimCheck;
 
 internal static class ClaimCheckCli
@@ -5,7 +7,7 @@ internal static class ClaimCheckCli
     private const string Usage = "Usage: webiq-claim-check [--mode lite|advanced] [--language CODE] [--region CODE] [claim]";
 
     public static async Task<int> RunAsync(
-        string[] args, TextReader input, TextWriter output, TextWriter error, bool interactive,
+        string[] args, IAnsiConsole output, IAnsiConsole error, bool interactive,
         Func<string?> getApiKey, AutoClient client, CancellationToken cancellationToken = default)
     {
         string? claim = null;
@@ -79,48 +81,48 @@ internal static class ClaimCheckCli
                 throw new ArgumentException(AutoClient.MissingKey);
             if (claim is null)
             {
-                output.Write("Paste one claim (1-1,000 characters): ");
-                output.Flush();
-                // Console.In can block synchronously even through ReadLineAsync.
-                claim = await Task.Run(input.ReadLine, cancellationToken).WaitAsync(cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (claim is null)
+                if (!output.Profile.Capabilities.Interactive)
                     throw new ArgumentException("No claim was entered. Run again in an interactive terminal.");
+                claim = await new TextPrompt<string>("Paste one claim [grey](1-1,000 characters)[/]:")
+                    .Validate(text => TerminalText.Count(PythonCompat.Strip(text)) is >= 1 and <= 1000
+                        ? ValidationResult.Success()
+                        : ValidationResult.Error("[red]The claim must contain between 1 and 1,000 characters.[/]"))
+                    .ShowAsync(output, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
             }
 
-            var response = await client.SearchAsync(apiKey, claim, mode, language, region, cancellationToken);
+            var response = await output.Status()
+                .Spinner(Spinner.Known.Dots)
+                .StartAsync($"Searching Web IQ Auto ({mode})...",
+                    _ => client.SearchAsync(apiKey, claim, mode, language, region, cancellationToken));
             var selection = Evidence.Select(response);
             foreach (var warning in selection.Warnings)
-                error.WriteLine($"Warning: {warning}");
+                error.MarkupLineInterpolated($"[yellow]Warning:[/] {warning}");
             EvidenceDisplay.Render(claim, selection, output, DateTimeOffset.UtcNow);
             return 0;
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or AutoException)
         {
-            error.WriteLine($"Error: {ex.Message}");
-            return 1;
-        }
-        catch (AutoException ex)
-        {
-            error.WriteLine($"Error: {ex.Message}");
+            error.MarkupLineInterpolated($"[red]Error:[/] {ex.Message}");
             return 1;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            error.WriteLine("\nCancelled.");
+            error.WriteLine();
+            error.MarkupLine("[yellow]Cancelled.[/]");
             return 130;
         }
         catch (IOException)
         {
-            error.WriteLine("Error: Could not read from or write to the terminal.");
+            error.MarkupLine("[red]Error:[/] Could not read from or write to the terminal.");
             return 1;
         }
     }
 
-    private static int OptionError(TextWriter error, string message)
+    private static int OptionError(IAnsiConsole error, string message)
     {
         error.WriteLine(Usage);
-        error.WriteLine($"Error: {message}");
+        error.MarkupLineInterpolated($"[red]Error:[/] {message}");
         return 2;
     }
 }

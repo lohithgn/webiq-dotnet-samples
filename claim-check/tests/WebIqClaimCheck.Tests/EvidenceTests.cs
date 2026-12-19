@@ -76,12 +76,10 @@ public sealed class EvidenceTests
             """{"results":[{"evidence":{"type":"text","content":"\u001fA\ud800B\u001c"},"citations":[{"url":"https://a.example/","title":"T\udc00"}]}]}"""));
         var item = Assert.Single(selection.Items);
         Assert.Equal("A\ud800B", item.Content);
-        using var output = new StringWriter();
-        EvidenceDisplay.Render("c", selection, output, Now);
-        var text = output.ToString();
+        var text = Render("c", selection);
         Assert.Contains("(3 characters returned, 2 shown)", text);
-        Assert.Contains("    \"AB\"", text);
-        Assert.Contains($"  Source 1: T{Environment.NewLine}", text);
+        Assert.Contains("\"AB\"", text);
+        Assert.Matches(@"Source 1\s+T\s*│", text);
     }
 
     [Fact]
@@ -134,10 +132,10 @@ public sealed class EvidenceTests
     {
         var text = Render(Result("Short synthetic evidence.", A));
         Assert.Contains($"Title {A}", text);
-        Assert.Contains($"URL: {A}", text);
-        Assert.Contains("Content source: web", text);
-        Assert.Contains("Last updated: 2026-11-05T12:00:00Z (1 day ago)", text);
-        Assert.Contains("Crawled: 2026-11-06T06:00:00Z (6 hours ago)", text);
+        Assert.Matches($@"URL\s+{Regex.Escape(A)}", text);
+        Assert.Matches(@"Content source\s+web", text);
+        Assert.Matches(@"Last updated\s+2026-11-05T12:00:00Z \(1 day ago\)", text);
+        Assert.Matches(@"Crawled\s+2026-11-06T06:00:00Z \(6 hours ago\)", text);
         Assert.Contains("Auto returned 25 characters of evidence from 1 source(s)", text);
         Assert.Contains("not an automated verdict", text);
 
@@ -152,6 +150,15 @@ public sealed class EvidenceTests
         var text = Render(Result("Text\u001b[2J\there.", A));
         Assert.DoesNotContain('\u001b', text);
         Assert.Contains("Text[2J here.", text);
+    }
+
+    [Fact]
+    public void RetrievedTextIsNotInterpretedAsMarkup()
+    {
+        var selection = Evidence.Select(Results(Result("[red]Evidence[/] [link=https://evil.example]x[/]", A)));
+        var text = Render("[bold]Claim[/]", selection);
+        Assert.Contains("[red]Evidence[/] [link=https://evil.example]x[/]", text);
+        Assert.Contains("[bold]Claim[/]", text);
     }
 
     [Fact]
@@ -197,13 +204,16 @@ public sealed class EvidenceTests
         crawledAt = "2026-11-06T06:00:00Z"
     };
 
-    private static string Render(params object[] results)
+    private static string Render(params object[] results) =>
+        Render("Synthetic claim\u001b[31m", Evidence.Select(Results(results)));
+
+    private static string Render(string claim, EvidenceSelection selection)
     {
-        using var output = new StringWriter();
-        EvidenceDisplay.Render("Synthetic claim\u001b[31m", Evidence.Select(Results(results)), output, Now);
-        return output.ToString();
+        using var output = CliTests.Console();
+        EvidenceDisplay.Render(claim, selection, output, Now);
+        return output.Output;
     }
 
-    private static string[] Excerpts(string text) => Regex.Matches(text, "^    \"(.*)\"\r?$", RegexOptions.Multiline)
+    private static string[] Excerpts(string text) => Regex.Matches(text, "^│ \"(.*)\"\\s*│\r?$", RegexOptions.Multiline)
         .Select(match => match.Groups[1].Value.TrimEnd('.')).ToArray();
 }
