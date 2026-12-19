@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Azure.Identity;
-using Microsoft.Extensions.Configuration;
 
 if (args.Length == 1 && args[0] is "--help" or "-h")
 {
@@ -10,7 +9,6 @@ if (args.Length == 1 && args[0] is "--help" or "-h")
           --lookback-days N       Reporting window (default: 7)
           --max-results N         Results per Web IQ search (default: 5, range: 1-10)
           --query TEXT            Override generated queries; repeat for multiple queries
-          --config PATH           Azure OpenAI settings (default: config.json)
           --region REGION         Web IQ market region (default: US)
           --webiq-auth MODE       api-key or entra (default: api-key)
           --output PATH           Markdown destination (default: market-briefing.md)
@@ -27,40 +25,16 @@ Console.CancelKeyPress += (_, e) =>
 
 try
 {
-    // The exact environment variable wins when set (even if blank, so validation rejects it); user secrets are a lazy fallback.
-    IConfiguration? secrets = null;
-    string? Setting(string name, bool optional = false)
-    {
-        var value = Environment.GetEnvironmentVariable(name);
-        if (value is not null)
-            return value;
-        try
-        {
-            secrets ??= new ConfigurationBuilder()
-                .AddUserSecrets(typeof(Program).Assembly, optional: true)
-                .Build();
-        }
-        catch (Exception ex) when (ex is InvalidDataException or FormatException or IOException or UnauthorizedAccessException)
-        {
-            // An optional setting must not fail a run that has every required setting in the environment.
-            if (optional)
-                return null;
-            throw new ArgumentException($"Could not read .NET user secrets. Check that secrets.json is valid JSON, or set {name} as an environment variable.");
-        }
-        return secrets[name];
-    }
-    string RequireSetting(string name) => Setting(name) is { } value && !string.IsNullOrWhiteSpace(value)
-        ? value : throw new ArgumentException($"Set {name} as a .NET user secret or an environment variable before running.");
-
     var options = Options.Parse(args);
-    var webKey = options.Auth == "api-key" ? RequireSetting("WEBIQ_API_KEY") : null;
-    var modelKey = RequireSetting("AZURE_OPENAI_API_KEY");
-    var settings = ModelSettings.Load(options.Config);
+    var config = Settings.Build();
+    var webKey = options.Auth == "api-key" ? Settings.Require(config, "WEBIQ_API_KEY") : null;
+    var modelKey = Settings.Require(config, "AZURE_OPENAI_API_KEY");
+    var settings = ModelSettings.Load(config);
     using var certificate = options.Auth == "entra" ? CertificateFile.Load(
-        RequireSetting("AZURE_CLIENT_CERTIFICATE_PATH"),
-        Setting("AZURE_CLIENT_CERTIFICATE_PASSWORD", optional: true)) : null;
+        Settings.Require(config, "AZURE_CLIENT_CERTIFICATE_PATH"),
+        Settings.Optional(config, "AZURE_CLIENT_CERTIFICATE_PASSWORD")) : null;
     var credential = certificate is null ? null : new ClientCertificateCredential(
-        RequireSetting("AZURE_TENANT_ID"), RequireSetting("AZURE_CLIENT_ID"), certificate);
+        Settings.Require(config, "AZURE_TENANT_ID"), Settings.Require(config, "AZURE_CLIENT_ID"), certificate);
 
     using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
     {

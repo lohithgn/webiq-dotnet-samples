@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Azure.Core;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 public sealed class BriefingTests
@@ -277,22 +278,22 @@ public sealed class BriefingTests
     [Fact]
     public void ConfigurationRequiresConcreteValuesAndPreservesApiVersion()
     {
-        var config = Path.GetTempFileName();
-        try
-        {
-            File.WriteAllText(config, """
-                {"azure_openai":{"endpoint":"https://sample.openai.azure.com","deployment":"briefing","api_version":"2025-01-01-preview"}}
-                """);
-            Assert.Equal(Model, ModelSettings.Load(config));
-            File.WriteAllText(config, """
-                {"azure_openai":{"endpoint":"https://sample.openai.azure.com","deployment":"briefing","api_version":"<your-api-version>"}}
-                """);
-            Assert.Contains("api_version", Assert.Throws<ArgumentException>(() => ModelSettings.Load(config)).Message);
-        }
-        finally
-        {
-            File.Delete(config);
-        }
+        static IConfiguration Settings(string endpoint, string apiVersion) => new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["AZURE_OPENAI_ENDPOINT"] = endpoint,
+                ["AZURE_OPENAI_DEPLOYMENT"] = " briefing ",
+                ["AZURE_OPENAI_API_VERSION"] = apiVersion,
+            })
+            .Build();
+
+        Assert.Equal(Model, ModelSettings.Load(Settings("https://sample.openai.azure.com", "2025-01-01-preview")));
+        Assert.Contains("AZURE_OPENAI_API_VERSION", Assert.Throws<ArgumentException>(() =>
+            ModelSettings.Load(Settings("https://sample.openai.azure.com", "<your-api-version>"))).Message);
+        Assert.Contains("AZURE_OPENAI_API_VERSION", Assert.Throws<ArgumentException>(() =>
+            ModelSettings.Load(Settings("https://sample.openai.azure.com", " "))).Message);
+        Assert.Contains("AZURE_OPENAI_ENDPOINT", Assert.Throws<ArgumentException>(() =>
+            ModelSettings.Load(Settings("http://sample.openai.azure.com", "2025-01-01-preview"))).Message);
     }
 
     [Fact]
