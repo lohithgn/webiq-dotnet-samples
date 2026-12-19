@@ -27,12 +27,26 @@ Console.CancelKeyPress += (_, e) =>
 
 try
 {
-    // Environment variables override user secrets, so existing environment-based setups keep working.
-    var configuration = new ConfigurationBuilder()
-        .AddUserSecrets(typeof(Program).Assembly, optional: true)
-        .AddEnvironmentVariables()
-        .Build();
-    string RequireSetting(string name) => configuration[name] is { } value && !string.IsNullOrWhiteSpace(value)
+    // The exact environment variable wins; user secrets are loaded lazily only as a fallback.
+    IConfiguration? secrets = null;
+    string? Setting(string name)
+    {
+        var value = Environment.GetEnvironmentVariable(name);
+        if (!string.IsNullOrWhiteSpace(value))
+            return value;
+        try
+        {
+            secrets ??= new ConfigurationBuilder()
+                .AddUserSecrets(typeof(Program).Assembly, optional: true)
+                .Build();
+        }
+        catch (Exception ex) when (ex is InvalidDataException or FormatException or IOException or UnauthorizedAccessException)
+        {
+            throw new ArgumentException($"Could not read .NET user secrets. Check that secrets.json is valid JSON, or set {name} as an environment variable.");
+        }
+        return secrets[name];
+    }
+    string RequireSetting(string name) => Setting(name) is { } value && !string.IsNullOrWhiteSpace(value)
         ? value : throw new ArgumentException($"Set {name} as a .NET user secret or an environment variable before running.");
 
     var options = Options.Parse(args);
@@ -41,7 +55,7 @@ try
     var settings = ModelSettings.Load(options.Config);
     using var certificate = options.Auth == "entra" ? CertificateFile.Load(
         RequireSetting("AZURE_CLIENT_CERTIFICATE_PATH"),
-        configuration["AZURE_CLIENT_CERTIFICATE_PASSWORD"]) : null;
+        Setting("AZURE_CLIENT_CERTIFICATE_PASSWORD")) : null;
     var credential = certificate is null ? null : new ClientCertificateCredential(
         RequireSetting("AZURE_TENANT_ID"), RequireSetting("AZURE_CLIENT_ID"), certificate);
 
