@@ -322,6 +322,14 @@ public sealed class BriefingTests
                 ModelSettings.Load(config));
             Assert.Contains("WEBIQ_API_KEY", Assert.Throws<ArgumentException>(() =>
                 Settings.Require(config, "WEBIQ_API_KEY")).Message);
+
+            var passwords = Settings.Build(settings, secrets, new Dictionary<string, string?>
+            {
+                ["SPACE_PASSWORD"] = " ",
+                ["EMPTY_PASSWORD"] = "",
+            });
+            Assert.Equal(" ", Settings.Password(passwords, "SPACE_PASSWORD"));
+            Assert.Null(Settings.Password(passwords, "EMPTY_PASSWORD"));
         }
         finally
         {

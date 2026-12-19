@@ -32,7 +32,7 @@ try
     var settings = ModelSettings.Load(config);
     using var certificate = options.Auth == "entra" ? CertificateFile.Load(
         Settings.Require(config, "AZURE_CLIENT_CERTIFICATE_PATH"),
-        Settings.Optional(config, "AZURE_CLIENT_CERTIFICATE_PASSWORD")) : null;
+        Settings.Password(config, "AZURE_CLIENT_CERTIFICATE_PASSWORD")) : null;
     var credential = certificate is null ? null : new ClientCertificateCredential(
         Settings.Require(config, "AZURE_TENANT_ID"), Settings.Require(config, "AZURE_CLIENT_ID"), certificate);
 

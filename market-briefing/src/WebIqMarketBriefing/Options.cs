@@ -111,6 +111,10 @@ internal static class Settings
     internal static string? Optional(IConfiguration config, string name) =>
         config[name] is { } value && !string.IsNullOrWhiteSpace(value) ? value : null;
 
+    // Whitespace is a valid certificate password, so only an empty value means "no password".
+    internal static string? Password(IConfiguration config, string name) =>
+        config[name] is { Length: > 0 } value ? value : null;
+
     internal static string MissingMessage(string name) =>
         $"Set {name} in appsettings.json, as a .NET user secret, or as an environment variable.";
 }
