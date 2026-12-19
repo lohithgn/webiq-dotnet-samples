@@ -22,18 +22,39 @@ No evidence does not mean the claim is false. A recent crawl does not establish 
 
 ## Get started
 
-Run the commands from this sample's directory.
+Run the commands from this sample's directory. The app reads `WEBIQ_API_KEY` from [.NET user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) or from an environment variable; an environment variable takes precedence over a user secret. Both options are .NET additions to the upstream sample.
 
-### Windows (PowerShell)
+### Option A: user secrets (recommended for local development)
+
+Store the key once, outside the repository, without typing it on the command line:
 
 ```powershell
+# Windows (PowerShell 7)
+@{ WEBIQ_API_KEY = (Read-Host "Web IQ API key" -MaskInput) } | ConvertTo-Json |
+  dotnet user-secrets set --project src/WebIqClaimCheck
+dotnet run --project src/WebIqClaimCheck
+```
+
+```bash
+# macOS/Linux (Bash)
+read -rsp "Web IQ API key: " WEBIQ_KEY && echo
+printf '{"WEBIQ_API_KEY":"%s"}' "$WEBIQ_KEY" | dotnet user-secrets set --project src/WebIqClaimCheck
+unset WEBIQ_KEY
+dotnet run --project src/WebIqClaimCheck
+```
+
+Run `dotnet user-secrets list --project src/WebIqClaimCheck` to confirm the key is set, or `dotnet user-secrets remove WEBIQ_API_KEY --project src/WebIqClaimCheck` to delete it. User secrets are stored unencrypted in your user profile (`%APPDATA%\Microsoft\UserSecrets` on Windows, `~/.microsoft/usersecrets` on macOS/Linux). They stay out of source control but are a development convenience, not a secret vault.
+
+### Option B: environment variable
+
+```powershell
+# Windows (PowerShell)
 $env:WEBIQ_API_KEY = "<your Web IQ API key>"
 dotnet run --project src/WebIqClaimCheck
 ```
 
-### macOS/Linux (Bash)
-
 ```bash
+# macOS/Linux (Bash)
 export WEBIQ_API_KEY="<your Web IQ API key>"
 dotnet run --project src/WebIqClaimCheck
 ```
@@ -74,16 +95,24 @@ The app sends one logical `POST` to `https://api.microsoft.ai/v3/auto` with the 
 
 **In the terminal:** The app shows up to 200 excerpt characters per source, cutting at a word boundary when possible. A shared excerpt counts toward every cited source. Each item reports the amount of text returned and shown; the final summary also reports the amount kept in memory.
 
-```text
-[1] Evidence (25 characters returned, 25 shown)
-    "Short synthetic evidence."
-  Source 1: Example source
-    URL: https://example.com/synthetic-source
-    Content source: web
-    Last updated: 2026-11-05T12:00:00Z (1 day ago)
-    Crawled: 2026-11-06T06:00:00Z (6 hours ago)
+The .NET port renders the report with [Spectre.Console](https://spectreconsole.net/): each evidence item is a panel with its citations, source URLs are clickable in terminals that support hyperlinks, and freshness labels are colored (green under 30 days, yellow under a year, red for older or future timestamps, grey when unknown). Retrieved text is always rendered literally, never as markup.
 
-Auto returned 25 characters of evidence from 1 source(s). This sample keeps 25 for a model in this run (up to 3,000 per source) and shows 25.
+```text
+╭─[1] Evidence (25 characters returned, 25 shown)─────────────────────────────╮
+│ "Short synthetic evidence."                                                 │
+│                                                                             │
+│ Source 1        Example source                                              │
+│ URL             https://example.com/synthetic-source                        │
+│ Content source  web                                                         │
+│ Last updated    2026-11-05T12:00:00Z (1 day ago)                            │
+│ Crawled         2026-11-06T06:00:00Z (6 hours ago)                          │
+╰─────────────────────────────────────────────────────────────────────────────╯
+
+╭─Summary─────────────────────────────────────────────────────────────────────╮
+│ Auto returned 25 characters of evidence from 1 source(s). This sample keeps │
+│ 25 for a model in this run (up to 3,000 per source) and shows 25.           │
+│ Review the original sources before publishing. ...                          │
+╰─────────────────────────────────────────────────────────────────────────────╯
 ```
 
 This example uses invented text and a reserved domain, not saved API results. The example run time is `2026-11-06T12:00:00Z`. The 200-character limit comes from the Use and Display Requirements in the [Web IQ Terms of Use](https://www.microsoft.com/en-us/webiq/webiq-legal). Website owners can set a lower limit that the sample cannot detect.
