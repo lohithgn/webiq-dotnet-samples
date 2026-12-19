@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Azure.Core;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 public sealed class BriefingTests
@@ -277,21 +278,90 @@ public sealed class BriefingTests
     [Fact]
     public void ConfigurationRequiresConcreteValuesAndPreservesApiVersion()
     {
-        var config = Path.GetTempFileName();
+        static IConfiguration Settings(string endpoint, string apiVersion) => new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["AZURE_OPENAI_ENDPOINT"] = endpoint,
+                ["AZURE_OPENAI_DEPLOYMENT"] = " briefing ",
+                ["AZURE_OPENAI_API_VERSION"] = apiVersion,
+            })
+            .Build();
+
+        Assert.Equal(Model, ModelSettings.Load(Settings("https://sample.openai.azure.com", "2025-01-01-preview")));
+        Assert.Contains("AZURE_OPENAI_API_VERSION", Assert.Throws<ArgumentException>(() =>
+            ModelSettings.Load(Settings("https://sample.openai.azure.com", "<your-api-version>"))).Message);
+        Assert.Contains("AZURE_OPENAI_API_VERSION", Assert.Throws<ArgumentException>(() =>
+            ModelSettings.Load(Settings("https://sample.openai.azure.com", " "))).Message);
+        Assert.Contains("AZURE_OPENAI_ENDPOINT", Assert.Throws<ArgumentException>(() =>
+            ModelSettings.Load(Settings("http://sample.openai.azure.com", "2025-01-01-preview"))).Message);
+    }
+
+    [Fact]
+    public void LaterConfigurationSourcesWinAndBlankEnvironmentValuesOverrideSecrets()
+    {
+        var directory = Directory.CreateTempSubdirectory();
         try
         {
-            File.WriteAllText(config, """
-                {"azure_openai":{"endpoint":"https://sample.openai.azure.com","deployment":"briefing","api_version":"2025-01-01-preview"}}
+            var settings = Path.Combine(directory.FullName, "appsettings.json");
+            var secrets = Path.Combine(directory.FullName, "secrets.json");
+            File.WriteAllText(settings, """
+                {"AZURE_OPENAI_ENDPOINT":"https://file.openai.azure.com/","AZURE_OPENAI_DEPLOYMENT":"file",
+                 "AZURE_OPENAI_API_VERSION":"2024-10-21","WEBIQ_API_KEY":""}
                 """);
-            Assert.Equal(Model, ModelSettings.Load(config));
-            File.WriteAllText(config, """
-                {"azure_openai":{"endpoint":"https://sample.openai.azure.com","deployment":"briefing","api_version":"<your-api-version>"}}
+            File.WriteAllText(secrets, """
+                {"AZURE_OPENAI_ENDPOINT":"https://secret.openai.azure.com/","AZURE_OPENAI_DEPLOYMENT":"secret",
+                 "WEBIQ_API_KEY":"secret-key"}
                 """);
-            Assert.Contains("api_version", Assert.Throws<ArgumentException>(() => ModelSettings.Load(config)).Message);
+
+            var config = Settings.Build(settings, secrets, new Dictionary<string, string?>
+            {
+                ["AZURE_OPENAI_DEPLOYMENT"] = "environment",
+                ["WEBIQ_API_KEY"] = " ",
+            });
+            Assert.Equal(new ModelSettings(new("https://secret.openai.azure.com/"), "environment", "2024-10-21"),
+                ModelSettings.Load(config));
+            Assert.Contains("WEBIQ_API_KEY", Assert.Throws<ArgumentException>(() =>
+                Settings.Require(config, "WEBIQ_API_KEY")).Message);
+
+            var passwords = Settings.Build(settings, secrets, new Dictionary<string, string?>
+            {
+                ["SPACE_PASSWORD"] = " ",
+                ["EMPTY_PASSWORD"] = "",
+            });
+            Assert.Equal(" ", Settings.Password(passwords, "SPACE_PASSWORD"));
+            Assert.Null(Settings.Password(passwords, "EMPTY_PASSWORD"));
         }
         finally
         {
-            File.Delete(config);
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void MalformedSecretsReportAFriendlyErrorEvenWhenTheEnvironmentHasEveryValue()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var settings = Path.Combine(directory.FullName, "appsettings.json");
+            var secrets = Path.Combine(directory.FullName, "secrets.json");
+            File.WriteAllText(settings, "{}");
+            File.WriteAllText(secrets, "{ not json");
+            var environment = new Dictionary<string, string?>
+            {
+                ["WEBIQ_API_KEY"] = "key",
+                ["AZURE_OPENAI_API_KEY"] = "key",
+                ["AZURE_OPENAI_ENDPOINT"] = "https://sample.openai.azure.com/",
+                ["AZURE_OPENAI_DEPLOYMENT"] = "briefing",
+                ["AZURE_OPENAI_API_VERSION"] = "2024-10-21",
+            };
+
+            var error = Assert.Throws<ArgumentException>(() => Settings.Build(settings, secrets, environment));
+            Assert.Contains("valid JSON", error.Message);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 
