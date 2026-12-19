@@ -297,6 +297,67 @@ public sealed class BriefingTests
     }
 
     [Fact]
+    public void LaterConfigurationSourcesWinAndBlankEnvironmentValuesOverrideSecrets()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var settings = Path.Combine(directory.FullName, "appsettings.json");
+            var secrets = Path.Combine(directory.FullName, "secrets.json");
+            File.WriteAllText(settings, """
+                {"AZURE_OPENAI_ENDPOINT":"https://file.openai.azure.com/","AZURE_OPENAI_DEPLOYMENT":"file",
+                 "AZURE_OPENAI_API_VERSION":"2024-10-21","WEBIQ_API_KEY":""}
+                """);
+            File.WriteAllText(secrets, """
+                {"AZURE_OPENAI_ENDPOINT":"https://secret.openai.azure.com/","AZURE_OPENAI_DEPLOYMENT":"secret",
+                 "WEBIQ_API_KEY":"secret-key"}
+                """);
+
+            var config = Settings.Build(settings, secrets, new Dictionary<string, string?>
+            {
+                ["AZURE_OPENAI_DEPLOYMENT"] = "environment",
+                ["WEBIQ_API_KEY"] = " ",
+            });
+            Assert.Equal(new ModelSettings(new("https://secret.openai.azure.com/"), "environment", "2024-10-21"),
+                ModelSettings.Load(config));
+            Assert.Contains("WEBIQ_API_KEY", Assert.Throws<ArgumentException>(() =>
+                Settings.Require(config, "WEBIQ_API_KEY")).Message);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void MalformedSecretsReportAFriendlyErrorEvenWhenTheEnvironmentHasEveryValue()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var settings = Path.Combine(directory.FullName, "appsettings.json");
+            var secrets = Path.Combine(directory.FullName, "secrets.json");
+            File.WriteAllText(settings, "{}");
+            File.WriteAllText(secrets, "{ not json");
+            var environment = new Dictionary<string, string?>
+            {
+                ["WEBIQ_API_KEY"] = "key",
+                ["AZURE_OPENAI_API_KEY"] = "key",
+                ["AZURE_OPENAI_ENDPOINT"] = "https://sample.openai.azure.com/",
+                ["AZURE_OPENAI_DEPLOYMENT"] = "briefing",
+                ["AZURE_OPENAI_API_VERSION"] = "2024-10-21",
+            };
+
+            var error = Assert.Throws<ArgumentException>(() => Settings.Build(settings, secrets, environment));
+            Assert.Contains("valid JSON", error.Message);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void LoadsAProtectedPfxAndRejectsAnIncorrectPassword()
     {
         const string password = "offline-test-only";
