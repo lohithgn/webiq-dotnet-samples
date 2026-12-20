@@ -17,29 +17,29 @@ Tab `sessionStorage` stores an opaque session ID, not passages or a transcript. 
 
 ## Configure
 
-Edit [`config.json`](../config.json). `webiq` controls the HTTPS base URL and response and source caps. `azure_openai` takes the resource endpoint, deployment name, and API version. `query_planning` selects initial or iterative planning and sets the iteration and query ceilings. `server` configures the port, inactivity TTL, and history count. Use `MOVIE_CHAT_CONFIG` to load a different file.
+Settings live in [`appsettings.json`](../src/WebIqMovieChat/appsettings.json). `WebIq` controls the HTTPS base URL and response and source caps. `AzureOpenAI` takes the resource endpoint, deployment name, and API version. `QueryPlanning` selects initial or iterative planning and sets the iteration and query ceilings. `Server` configures the port, inactivity TTL, and history count. The credential keys and `MOVIE_CHAT_LOG_RETRIEVAL_DETAILS` sit at the root.
+
+The app reads `appsettings.json`, then .NET user secrets, then environment variables; later sources win. Keep `appsettings.json` free of real values: the endpoint and deployment are placeholders and the credential keys are empty. Set your values with `dotnet user-secrets set <key> "<value>" --project src/WebIqMovieChat`, using `:` for nested keys such as `AzureOpenAI:Endpoint`. Environment variables use `__` instead, such as `AzureOpenAI__Endpoint`. User secrets load only in the Development environment; `dotnet run` selects it through `Properties/launchSettings.json`. In other environments, use environment variables or your host's secret store.
 
 ### Web IQ authentication
 
 `WebIqAuth` builds an explicit Azure Identity `ClientCertificateCredential` and requests `https://api.microsoft.ai/.default`. The credential manages token caching and refresh; the client asks for the current token on every outbound attempt and sends it as a bearer token. A token alone does not establish entitlement: check the app mapping and Auto access if Web IQ returns 401 or 403. The sample never falls back to Azure CLI sign-in, managed identity, client secrets, or a Web IQ API key.
 
 ```powershell
-$env:AZURE_TENANT_ID = "<directory-tenant-id>"
-$env:AZURE_CLIENT_ID = "<application-client-id>"
-$env:AZURE_CLIENT_CERTIFICATE_PATH = "C:\path\to\webiq.pem"
-$env:AZURE_OPENAI_API_KEY = "<your Azure OpenAI API key>"
-$env:MOVIE_CHAT_CONFIG = "C:\path\to\movie-chat-config.json" # Optional
-$env:MOVIE_CHAT_LOG_RETRIEVAL_DETAILS = "false"
+dotnet user-secrets set AZURE_TENANT_ID "<directory-tenant-id>" --project src/WebIqMovieChat
+dotnet user-secrets set AZURE_CLIENT_ID "<application-client-id>" --project src/WebIqMovieChat
+dotnet user-secrets set AZURE_CLIENT_CERTIFICATE_PATH "C:\path\to\webiq.pem" --project src/WebIqMovieChat
+dotnet user-secrets set AZURE_OPENAI_API_KEY "<your Azure OpenAI API key>" --project src/WebIqMovieChat
+dotnet user-secrets set MOVIE_CHAT_LOG_RETRIEVAL_DETAILS false --project src/WebIqMovieChat
 ```
 
-The client ID is not the app registration's object ID. A public-only CER file is not enough. For an encrypted PEM, use the existing private-key password:
+The client ID is not the app registration's object ID. A public-only CER file is not enough. For an encrypted PEM, set the existing private-key password:
 
 ```powershell
-$password = Read-Host "Existing PEM private-key password" -AsSecureString
-$env:AZURE_CLIENT_CERTIFICATE_PASSWORD = [System.Net.NetworkCredential]::new("", $password).Password
+dotnet user-secrets set AZURE_CLIENT_CERTIFICATE_PASSWORD "<existing PEM private-key password>" --project src/WebIqMovieChat
 ```
 
-Omit that variable for an unencrypted PEM. If converting a PFX, use an approved tool to produce an encrypted PEM outside the source tree, e.g. `openssl pkcs12 -in "C:\path\to\webiq.pfx" -out "C:\path\to\webiq.pem" -clcerts`. Do not strip the encryption or print the PEM. Clear the variable after use with `Remove-Item Env:\AZURE_CLIENT_CERTIFICATE_PASSWORD`. Do not commit any private keys, passwords, API keys, or tokens. Restrict key-file access and rotate the deployed private key and Entra certificate together. See [`ClientCertificateCredential` for .NET](https://learn.microsoft.com/dotnet/api/azure.identity.clientcertificatecredential).
+Leave that key empty for an unencrypted PEM. If converting a PFX, use an approved tool to produce an encrypted PEM outside the source tree, e.g. `openssl pkcs12 -in "C:\path\to\webiq.pfx" -out "C:\path\to\webiq.pem" -clcerts`. Do not strip the encryption or print the PEM. Remove the password when you no longer need it with `dotnet user-secrets remove AZURE_CLIENT_CERTIFICATE_PASSWORD --project src/WebIqMovieChat`. User secrets are stored unencrypted in your user profile, outside the repository. Do not commit any private keys, passwords, API keys, or tokens. Restrict key-file access and rotate the deployed private key and Entra certificate together. See [`ClientCertificateCredential` for .NET](https://learn.microsoft.com/dotnet/api/azure.identity.clientcertificatecredential).
 
 ## Install and run
 
@@ -54,7 +54,7 @@ dotnet build
 dotnet run --no-build --project src/WebIqMovieChat
 ```
 
-Build and publish copy the configuration template and guidance to the output directory. Rebuild and restart after changing them, or set `MOVIE_CHAT_CONFIG` to load a separate configuration file at startup. Build mode does not change diagnostic behavior or add authentication.
+Build and publish copy `appsettings.json` and the query guidance to the output directory, and the app reads them from there. After editing either file, rebuild (plain `dotnet run` does this automatically); `--no-build` and the compiled DLL keep the previous copies. User-secret and environment-variable changes need only a restart. Build mode does not change diagnostic behavior or add authentication. `dotnet run --no-build` still uses the Development launch profile; running the compiled DLL directly does not, so set `ASPNETCORE_ENVIRONMENT=Development` or use environment variables there.
 
 ## Example conversations
 
@@ -111,7 +111,7 @@ Query text and cited URLs may contain sensitive details. Set `MOVIE_CHAT_LOG_RET
 
 ### Query-planning modes
 
-`iterative` (default) assesses gaps after the initial pass. `initial` makes a single plan and can dispatch multiple initial queries, but doesn't search for evidence discovered later. `max_iterations` includes the initial pass (maximum 5); `max_queries_per_iteration` caps each pass (maximum 8). `max_total_queries` defaults to 8, accepts 1 through 40, and applies to HTTP attempts including retries, not model calls. Hitting this limit adds a visible search-limit notice and stops follow-up planning. Start with one coherent advanced query where Auto can already perform the needed research and add external follow-ups only when they help.
+`iterative` (default) assesses gaps after the initial pass. `initial` makes a single plan and can dispatch multiple initial queries, but doesn't search for evidence discovered later. `QueryPlanning:MaxIterations` includes the initial pass (maximum 5); `MaxQueriesPerIteration` caps each pass (maximum 8). `MaxTotalQueries` defaults to 8, accepts 1 through 40, and applies to HTTP attempts including retries, not model calls. Hitting this limit adds a visible search-limit notice and stops follow-up planning. Start with one coherent advanced query where Auto can already perform the needed research and add external follow-ups only when they help.
 
 ## Data handling and usage constraints
 

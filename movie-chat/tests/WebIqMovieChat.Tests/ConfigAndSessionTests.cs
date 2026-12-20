@@ -8,23 +8,31 @@ public sealed class ConfigAndSessionTests
     [Fact]
     public void DefaultsBudgetAndOnlyAllowsAzureEndpointAfterReplacingPlaceholder()
     {
-        var config = AppConfig.Parse(TestData.ConfigJson);
+        var config = TestData.Config();
         Assert.Equal(8, config.Planning.MaxTotalQueries);
         Assert.Equal("movies.openai.azure.com", config.ValidateOpenAi().Host);
-        var placeholder = AppConfig.Parse(TestData.ConfigJson.Replace("movies.openai.azure.com", "<your-resource>.openai.azure.com"));
-        Assert.Contains("endpoint placeholder", Assert.Throws<ConfigurationException>(() => placeholder.ValidateOpenAi()).Message);
+        var placeholder = TestData.Config(s => s["AzureOpenAI:Endpoint"] = "https://<your-resource>.openai.azure.com/");
+        Assert.Contains("AzureOpenAI:Endpoint placeholder", Assert.Throws<ConfigurationException>(() => placeholder.ValidateOpenAi()).Message);
+    }
+
+    [Fact]
+    public void BlankSettingNamesTheKeyAndUserSecrets()
+    {
+        var error = Assert.Throws<ConfigurationException>(() => TestData.Config(s => s["AzureOpenAI:Deployment"] = " "));
+        Assert.Contains("AzureOpenAI:Deployment", error.Message);
+        Assert.Contains("user-secrets", error.Message);
     }
 
     [Theory]
-    [InlineData("null")]
+    [InlineData("")]
     [InlineData("0")]
     [InlineData("41")]
     [InlineData("2.5")]
-    [InlineData(""" "8" """)]
+    [InlineData("eight")]
     public void RejectsInvalidTotalBudget(string value)
     {
-        var json = TestData.ConfigJson.Replace("\"mode\":\"iterative\"", $"\"mode\":\"iterative\",\"max_total_queries\":{value}");
-        Assert.Contains("max_total_queries", Assert.Throws<ConfigurationException>(() => AppConfig.Parse(json)).Message);
+        var error = Assert.Throws<ConfigurationException>(() => TestData.Config(s => s["QueryPlanning:MaxTotalQueries"] = value));
+        Assert.Contains("QueryPlanning:MaxTotalQueries", error.Message);
     }
 
     [Theory]
@@ -38,26 +46,26 @@ public sealed class ConfigAndSessionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CertificateAuthLoadsPemWithItsPrivateKey(bool encrypted)
+    [InlineData(false, null)]
+    [InlineData(false, "")]
+    [InlineData(true, "test password with spaces ")]
+    public void CertificateAuthLoadsPemWithItsPrivateKey(bool encrypted, string? configuredPassword)
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=Movie Chat test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(1));
         var path = Path.GetTempFileName();
-        const string password = "test password with spaces ";
         try
         {
             var privateKey = encrypted
-                ? key.ExportEncryptedPkcs8PrivateKeyPem(password, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 2000))
+                ? key.ExportEncryptedPkcs8PrivateKeyPem(configuredPassword!, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 2000))
                 : key.ExportPkcs8PrivateKeyPem();
             File.WriteAllText(path, certificate.ExportCertificatePem() + "\n" + privateKey);
             using var provider = new WebIqAuth(name => name switch
             {
                 "AZURE_TENANT_ID" or "AZURE_CLIENT_ID" => Guid.NewGuid().ToString(),
                 "AZURE_CLIENT_CERTIFICATE_PATH" => path,
-                "AZURE_CLIENT_CERTIFICATE_PASSWORD" when encrypted => password,
+                "AZURE_CLIENT_CERTIFICATE_PASSWORD" => configuredPassword,
                 _ => null
             });
         }

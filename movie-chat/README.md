@@ -9,18 +9,23 @@ Movie Night is a .NET 10 port of the [Microsoft Web IQ TypeScript movie-chat sam
 
 You need the **.NET 10 SDK**, a Web IQ Auto-enabled AppID mapped to a Microsoft Entra application with a registered RSA certificate, and an Azure OpenAI deployment and API key.
 
-1. In `movie-chat`, configure the Azure OpenAI endpoint, deployment, and API version in `config.json`.
-2. Set credentials in PowerShell. Use a PEM containing the registered public certificate and its private key. Keep it outside the repository. See [certificate setup](docs/integration.md#web-iq-authentication) for encrypted PEMs.
+1. Set your settings with .NET user secrets from `movie-chat`. Use a PEM containing the registered public certificate and its private key. Keep it outside the repository. See [certificate setup](docs/integration.md#web-iq-authentication) for encrypted PEMs.
 
    ```powershell
-   $env:AZURE_TENANT_ID = "<directory-tenant-id>"
-   $env:AZURE_CLIENT_ID = "<application-client-id>"
-   $env:AZURE_CLIENT_CERTIFICATE_PATH = "C:\path\to\webiq.pem"
-   $env:AZURE_OPENAI_API_KEY = "<your Azure OpenAI API key>"
-   $env:MOVIE_CHAT_LOG_RETRIEVAL_DETAILS = "false"
+   dotnet user-secrets set "AzureOpenAI:Endpoint" "https://<your-resource>.openai.azure.com/" --project src/WebIqMovieChat
+   dotnet user-secrets set "AzureOpenAI:Deployment" "<your-chat-deployment>" --project src/WebIqMovieChat
+   dotnet user-secrets set AZURE_OPENAI_API_KEY "<your Azure OpenAI API key>" --project src/WebIqMovieChat
+   dotnet user-secrets set AZURE_TENANT_ID "<directory-tenant-id>" --project src/WebIqMovieChat
+   dotnet user-secrets set AZURE_CLIENT_ID "<application-client-id>" --project src/WebIqMovieChat
+   dotnet user-secrets set AZURE_CLIENT_CERTIFICATE_PATH "C:\path\to\webiq.pem" --project src/WebIqMovieChat
+   dotnet user-secrets set MOVIE_CHAT_LOG_RETRIEVAL_DETAILS false --project src/WebIqMovieChat
    ```
 
-3. Run `dotnet run --project src/WebIqMovieChat` from `movie-chat` and open `http://localhost:3000`. Blazor and the backend share one URL; there's no Vite proxy. Without configuration the page displays a setup notice.
+   Check what's set with `dotnet user-secrets list --project src/WebIqMovieChat`. Environment variables work too and override user secrets, for example `$env:AZURE_OPENAI_API_KEY = "<key>"` or `$env:AzureOpenAI__Endpoint = "<endpoint>"`.
+
+2. Run `dotnet run --project src/WebIqMovieChat` from `movie-chat` and open `http://localhost:3000`. Blazor and the backend share one URL; there's no Vite proxy. Without configuration the page displays a setup notice.
+
+Settings are read from [`appsettings.json`](src/WebIqMovieChat/appsettings.json), then user secrets, then environment variables; later sources win. The committed `appsettings.json` holds the defaults, Azure OpenAI placeholders, and empty credential keys. Don't put real values or credentials in it. This replaces the upstream sample's `config.json`. User secrets load in the Development environment, which `dotnet run` selects through [`launchSettings.json`](src/WebIqMovieChat/Properties/launchSettings.json).
 
 The logging opt-out keeps request IDs, upstream trace IDs, status, attempts, timing and counts, while omitting query text and cited URL lists. It does not remove browser diagnostics or establish compliance.
 

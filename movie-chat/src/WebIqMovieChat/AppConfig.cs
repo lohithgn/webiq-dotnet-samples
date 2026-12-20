@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace WebIqMovieChat;
@@ -8,56 +9,48 @@ public sealed record PlanningSettings(string Mode, int MaxIterations, int MaxQue
 public sealed record ServerSettings(int Port, int SessionTtlMinutes, int MaxHistoryMessages);
 public sealed record AppConfig(WebIqSettings WebIq, OpenAiSettings OpenAi, PlanningSettings Planning, ServerSettings Server)
 {
-    public static AppConfig Parse(string json)
+    public static AppConfig From(IConfiguration configuration)
     {
-        using var document = JsonDocument.Parse(json);
-        var root = document.RootElement;
-        var mode = Text("query_planning.mode");
+        var mode = Text("QueryPlanning:Mode");
         if (mode is not ("initial" or "iterative"))
-            throw new ConfigurationException("query_planning.mode must be initial or iterative.");
+            throw new ConfigurationException("QueryPlanning:Mode must be initial or iterative.");
 
-        var baseUrl = SafeUrls.Http(Text("webiq.base_url"), httpsOnly: true)
-            ?? throw new ConfigurationException("webiq.base_url must be an HTTPS URL.");
-        return new(new(baseUrl, Number("webiq.max_response_length", 1500, 500000), Number("webiq.max_sources", 1, 30)),
-            new(Text("azure_openai.endpoint"), Text("azure_openai.deployment"), Text("azure_openai.api_version")),
-            new(mode, Number("query_planning.max_iterations", 1, 5), Number("query_planning.max_queries_per_iteration", 1, 8),
-                Number("query_planning.max_total_queries", 1, 40, 8)),
-            new(Number("server.port", 1, 65535), Number("server.session_ttl_minutes", 5, 1440),
-                Number("server.max_history_messages", 2, 40)));
+        var baseUrl = SafeUrls.Http(Text("WebIq:BaseUrl"), httpsOnly: true)
+            ?? throw new ConfigurationException("WebIq:BaseUrl must be an HTTPS URL.");
+        return new(new(baseUrl, Number("WebIq:MaxResponseLength", 1500, 500000), Number("WebIq:MaxSources", 1, 30)),
+            new(Text("AzureOpenAI:Endpoint"), Text("AzureOpenAI:Deployment"), Text("AzureOpenAI:ApiVersion")),
+            new(mode, Number("QueryPlanning:MaxIterations", 1, 5), Number("QueryPlanning:MaxQueriesPerIteration", 1, 8),
+                Number("QueryPlanning:MaxTotalQueries", 1, 40, 8)),
+            new(Number("Server:Port", 1, 65535), Number("Server:SessionTtlMinutes", 5, 1440),
+                Number("Server:MaxHistoryMessages", 2, 40)));
 
-        JsonElement Get(string path)
+        string Text(string key) => configuration[key]?.Trim() is { Length: > 0 } value
+            ? value : throw new ConfigurationException($"Set {key} in appsettings.json or with dotnet user-secrets.");
+
+        int Number(string key, int min, int max, int? defaultValue = null)
         {
-            var parts = path.Split('.');
-            return root.Field(parts[0]).Field(parts[1]);
-        }
-
-        string Text(string path) => Get(path).Text()?.Trim() is { Length: > 0 } value
-            ? value : throw new ConfigurationException($"{path} must be a non-empty string.");
-
-        int Number(string path, int min, int max, int? defaultValue = null)
-        {
-            var value = Get(path);
-            if (value.ValueKind == JsonValueKind.Undefined && defaultValue is int fallback)
+            var value = configuration[key];
+            if (value is null && defaultValue is int fallback)
                 return fallback;
-            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number >= min && number <= max)
+            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) && number >= min && number <= max)
                 return number;
-            throw new ConfigurationException($"{path} must be an integer from {min} through {max}.");
+            throw new ConfigurationException($"{key} must be an integer from {min} through {max}.");
         }
     }
 
-    public static string Required(Func<string, string?> env, string name) =>
-        env(name)?.Trim() is { Length: > 0 } value ? value :
-        throw new ConfigurationException($"Set the {name} environment variable before running.");
+    public static string Required(Func<string, string?> settings, string name) =>
+        settings(name)?.Trim() is { Length: > 0 } value ? value :
+        throw new ConfigurationException($"Set {name} with dotnet user-secrets or an environment variable before running.");
 
     public Uri ValidateOpenAi()
     {
-        foreach (var (name, value) in new[] { ("endpoint", OpenAi.Endpoint), ("deployment", OpenAi.Deployment), ("api_version", OpenAi.ApiVersion) })
+        foreach (var (name, value) in new[] { ("Endpoint", OpenAi.Endpoint), ("Deployment", OpenAi.Deployment), ("ApiVersion", OpenAi.ApiVersion) })
         {
             if (value.Contains('<') || value.Contains('>'))
-                throw new ConfigurationException($"Replace the azure_openai.{name} placeholder in config.json.");
+                throw new ConfigurationException($"Replace the AzureOpenAI:{name} placeholder using dotnet user-secrets.");
         }
         return SafeUrls.Http(OpenAi.Endpoint, httpsOnly: true)
-            ?? throw new ConfigurationException("azure_openai.endpoint must be an HTTPS URL.");
+            ?? throw new ConfigurationException("AzureOpenAI:Endpoint must be an HTTPS URL.");
     }
 }
 
