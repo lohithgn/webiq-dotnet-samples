@@ -64,8 +64,9 @@ internal sealed class BriefingConsole(IAnsiConsole console, bool animate)
 
     // MDView shows raw HTML tags and entities literally and re-encodes '%' in link targets, so the
     // preview drops inline HTML (the report's source anchors), decodes entities outside code, and
-    // unlinks links whose target has percent escapes (the visible URL text remains). Control
-    // characters are removed so report text can't drive the terminal. The Markdown file is unchanged.
+    // unlinks links whose decoded target has percent escapes or control characters (the visible
+    // text remains). Control characters are removed so report text can't drive the terminal.
+    // The Markdown file is unchanged.
     internal static string ForConsole(string markdown)
     {
         var document = Markdown.Parse(markdown, Pipeline);
@@ -80,7 +81,8 @@ internal sealed class BriefingConsole(IAnsiConsole console, bool animate)
                 case HtmlEntityInline entity:
                     edits.Add((entity.Span.Start, entity.Span.Length, MarkdownLiteral(entity.Transcoded.ToString())));
                     break;
-                case LinkInline { IsImage: false } link when link.Url?.Contains('%') == true:
+                case LinkInline { IsImage: false } link
+                    when link.Url is { } url && (url.Contains('%') || url.Any(char.IsControl)):
                     if (link.IsAutoLink || link.FirstChild is null || link.LastChild is null)
                     {
                         // Escaping the punctuation stops MDView's parser from turning the bare URL back into a link.

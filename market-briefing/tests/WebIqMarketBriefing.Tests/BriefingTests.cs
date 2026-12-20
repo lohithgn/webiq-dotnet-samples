@@ -429,7 +429,8 @@ public sealed class BriefingTests
     {
         var markdown = "Code `P&amp;L` and \u001b[2Jtitle.\n\n" +
             "[energy outlook](https://example.com/energy%20outlook) and [plain](https://example.com/plain)\n\n" +
-            "Bare https://example.com/bare%20link here.\n";
+            "Bare https://example.com/bare%20link here.\n\n" +
+            "[entity](https://example.com/?q=&#27;c)\n";
         var prepared = BriefingConsole.ForConsole(markdown);
 
         Assert.Contains("`P&amp;L`", prepared);
@@ -443,6 +444,8 @@ public sealed class BriefingTests
         new BriefingConsole(console, animate: false).Preview(markdown);
         Assert.DoesNotContain("%2520", console.Output);
         Assert.Contains("https://example.com/bare%20link", console.Output);
+        Assert.DoesNotContain("?q=\u001b", console.Output, StringComparison.Ordinal);
+        Assert.Contains("entity", console.Output);
         Assert.DoesNotContain("\u001b[2J", console.Output, StringComparison.Ordinal);
     }
 
