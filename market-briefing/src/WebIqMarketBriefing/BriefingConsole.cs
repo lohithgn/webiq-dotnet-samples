@@ -81,9 +81,11 @@ internal sealed class BriefingConsole(IAnsiConsole console, bool animate)
                     edits.Add((entity.Span.Start, entity.Span.Length, MarkdownLiteral(entity.Transcoded.ToString())));
                     break;
                 case LinkInline { IsImage: false } link when link.Url?.Contains('%') == true:
-                    if (link.FirstChild is null || link.LastChild is null)
+                    if (link.IsAutoLink || link.FirstChild is null || link.LastChild is null)
                     {
-                        edits.Add((link.Span.Start, link.Span.Length, ""));
+                        // Escaping the punctuation stops MDView's parser from turning the bare URL back into a link.
+                        edits.Add((link.Span.Start, link.Span.Length,
+                            link.IsAutoLink ? MarkdownLiteral(markdown.Substring(link.Span.Start, link.Span.Length)) : ""));
                         break;
                     }
                     edits.Add((link.Span.Start, link.FirstChild.Span.Start - link.Span.Start, ""));
