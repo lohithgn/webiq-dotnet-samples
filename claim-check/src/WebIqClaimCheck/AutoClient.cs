@@ -16,7 +16,7 @@ internal sealed class AutoClient(
     Func<double>? jitter = null)
 {
     internal const string Endpoint = "https://api.microsoft.ai/v3/auto";
-    internal const string MissingKey = "Set WEBIQ_API_KEY to an API key with Auto access, as a .NET user secret or an environment variable.";
+    internal const string MissingKey = "Set WEBIQ_API_KEY to an API key with Auto access, as a .NET user secret, an environment variable, or in appsettings.json.";
     private const int MaxAttempts = 3;
     private const int MaxRetryDelaySeconds = 60;
     private const string DailyQuota = "AuthUserDailyUsageExceeded";

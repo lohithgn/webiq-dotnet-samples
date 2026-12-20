@@ -22,30 +22,20 @@ No evidence does not mean the claim is false. A recent crawl does not establish 
 
 ## Get started
 
-Run the commands from this sample's directory. The app reads `WEBIQ_API_KEY` from [.NET user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) or from an environment variable; an environment variable takes precedence over a user secret. Both options are .NET additions to the upstream sample.
+Run the commands from this sample's directory.
 
-### Option A: user secrets (recommended for local development)
+### Local development: .NET user secrets (recommended)
 
-Store the key once, outside the repository, without typing it on the command line:
+For local development, store the key once as a [.NET user secret](https://learn.microsoft.com/aspnet/core/security/app-secrets). It stays in your user profile, outside the repository, so you don't set it in every shell. This option is a .NET addition to the upstream sample.
 
 ```powershell
-# Windows (PowerShell 7)
-@{ WEBIQ_API_KEY = (Read-Host "Web IQ API key" -MaskInput) } | ConvertTo-Json |
-  dotnet user-secrets set --project src/WebIqClaimCheck
+dotnet user-secrets set WEBIQ_API_KEY "<your Web IQ API key>" --project src/WebIqClaimCheck
 dotnet run --project src/WebIqClaimCheck
 ```
 
-```bash
-# macOS/Linux (Bash)
-read -rsp "Web IQ API key: " WEBIQ_KEY && echo
-printf '{"WEBIQ_API_KEY":"%s"}' "$WEBIQ_KEY" | dotnet user-secrets set --project src/WebIqClaimCheck
-unset WEBIQ_KEY
-dotnet run --project src/WebIqClaimCheck
-```
+The key appears in the command line, so your shell may save it in its history. Clear that history entry afterwards if this matters on your machine. Check the stored value with `dotnet user-secrets list --project src/WebIqClaimCheck`, and remove it with `dotnet user-secrets remove WEBIQ_API_KEY --project src/WebIqClaimCheck`. User secrets are stored unencrypted in your user profile (`%APPDATA%\Microsoft\UserSecrets` on Windows, `~/.microsoft/usersecrets` on macOS/Linux). They stay out of source control but are a development convenience, not a secret vault.
 
-Run `dotnet user-secrets list --project src/WebIqClaimCheck` to confirm the key is set, or `dotnet user-secrets remove WEBIQ_API_KEY --project src/WebIqClaimCheck` to delete it. User secrets are stored unencrypted in your user profile (`%APPDATA%\Microsoft\UserSecrets` on Windows, `~/.microsoft/usersecrets` on macOS/Linux). They stay out of source control but are a development convenience, not a secret vault.
-
-### Option B: environment variable
+### Alternative: environment variable
 
 ```powershell
 # Windows (PowerShell)
@@ -58,6 +48,12 @@ dotnet run --project src/WebIqClaimCheck
 export WEBIQ_API_KEY="<your Web IQ API key>"
 dotnet run --project src/WebIqClaimCheck
 ```
+
+### Configuration
+
+The app reads `WEBIQ_API_KEY` from [appsettings.json](src/WebIqClaimCheck/appsettings.json), then .NET user secrets, then environment variables. A later source wins, so an environment variable overrides a user secret, and a user secret overrides `appsettings.json`. A blank environment variable still overrides a secret and is reported as missing.
+
+`appsettings.json` is checked in with the key blank. Leave it blank and use user secrets locally, so the key is never committed. The file is copied to the build output, so rebuild after editing it.
 
 When prompted, enter a public claim, such as `The Eiffel Tower is taller than 300 metres.` Use the prompt instead of a command-line argument for sensitive draft text; your shell may save arguments in its history. Keep keys out of source control and use an approved secret store in production.
 
