@@ -686,6 +686,7 @@ textarea:disabled {
   }
 
   .composer textarea {
-    max-height: 25vh;
+    height: 4.25rem;
+    resize: none;
   }
 }

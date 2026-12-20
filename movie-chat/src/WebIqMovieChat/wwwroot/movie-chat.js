@@ -89,8 +89,12 @@
             const messages = document.querySelector(".messages");
             if (!messages) return;
             messages.scrollTop = messages.scrollHeight;
-            // On narrow screens the page scrolls instead of the transcript.
-            if (messages.scrollHeight <= messages.clientHeight) window.scrollTo(0, document.documentElement.scrollHeight);
+            // On narrow screens the page scrolls and the composer is fixed; keep the latest message just above it.
+            const composer = document.querySelector(".composer");
+            const last = messages.lastElementChild;
+            if (composer && last && getComputedStyle(composer).position === "fixed") {
+                window.scrollBy(0, last.getBoundingClientRect().bottom - composer.getBoundingClientRect().top + 16);
+            }
         }
     };
 })();
