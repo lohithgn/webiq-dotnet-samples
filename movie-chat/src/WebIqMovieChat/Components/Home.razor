@@ -97,8 +97,8 @@
                           placeholder="Ask about a movie, actor, review, recommendation, or showtime..."
                           disabled="@(!Ready || busy)" @bind="draft" @bind:event="oninput"></textarea>
                 <button type="submit" disabled="@(!Ready || busy || string.IsNullOrWhiteSpace(draft))">Send</button>
+                <p class="status" role="status">@(busy ? "Searching Web IQ and preparing a response..." : "")</p>
             </form>
-            <p class="status" role="status">@(busy ? "Searching Web IQ and preparing a response..." : "")</p>
         </section>
     </section>
 </main>
