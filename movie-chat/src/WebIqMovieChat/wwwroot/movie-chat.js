@@ -87,7 +87,10 @@
         },
         scroll: () => {
             const messages = document.querySelector(".messages");
-            if (messages) messages.scrollTop = messages.scrollHeight;
+            if (!messages) return;
+            messages.scrollTop = messages.scrollHeight;
+            // On narrow screens the page scrolls instead of the transcript.
+            if (messages.scrollHeight <= messages.clientHeight) window.scrollTo(0, document.documentElement.scrollHeight);
         }
     };
 })();
