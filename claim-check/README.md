@@ -45,6 +45,7 @@ Remove-Variable key
 ```bash
 # macOS/Linux (Bash)
 read -rsp "Web IQ API key: " key; echo
+key=${key//\\/\\\\}; key=${key//\"/\\\"}  # escape \ and " for JSON
 printf '{"WEBIQ_API_KEY":"%s"}' "$key" | dotnet user-secrets set --project src/WebIqClaimCheck
 unset key
 ```
