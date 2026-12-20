@@ -13,7 +13,7 @@ public sealed class DisplayModelTests
     private static readonly Page Trust = new("https://example.com/trust", "Contoso Trust Center", Synthetic,
         null, "2026-11-05T12:00:00Z");
     private static readonly Vendor Vendor = new("Contoso", [new("Trust", Trust.Url), new("", "https://example.com/other")]);
-    private static readonly Regex Quote = new("^    \"(?:\\.\\.\\.)?(.*?)(?:\\.\\.\\.)?\"\\r?$", RegexOptions.Multiline);
+    private static readonly Regex Quote = new("^    \"(?:\\.\\.\\.)?(.*?)(?:\\.\\.\\.)?\"[ ]*\\r?$", RegexOptions.Multiline);
 
     [Theory]
     [InlineData(1, 1)]
@@ -108,10 +108,27 @@ public sealed class DisplayModelTests
         Assert.Equal(new CopyFinding(page.Url, 220), Assert.Single(ModelInput.CheckAnswer(answer, [page])));
     }
 
+    [Fact]
+    public void UntrustedTextIsShownLiterallyNotAsMarkup()
+    {
+        var page = Trust with { Title = "[red]Trust[/] [link=https://evil.example]x[/]" };
+        var vendor = Vendor with { Name = "Con[bold]toso" };
+        var problem = new PageProblem("https://example.com/other", "Reason with [blue]brackets[/].");
+        var console = CliConfigTests.Terminal();
+        Display.Render(vendor, Questionnaire.BuildResults(["[green]Where is customer data stored by region?[/]"],
+            [[page, problem]]), console, now: Now);
+
+        var text = console.Output;
+        Assert.Contains("Vendor: Con[bold]toso (2 pages, 1 questions)", text);
+        Assert.Contains("[1] [green]Where is customer data stored by region?[/]", text);
+        Assert.Contains("\n  Source 1: [red]Trust[/] [link=https://evil.example]x[/]", text.ReplaceLineEndings("\n"));
+        Assert.Contains("Reason with [blue]brackets[/].", text);
+    }
+
     private static (string Text, int Shown) Render(string[] questions, PageOutcome[][] rows)
     {
-        using StringWriter writer = new();
-        var shown = Display.Render(Vendor, Questionnaire.BuildResults(questions, rows), writer, Now);
-        return (writer.ToString(), shown);
+        var console = CliConfigTests.Terminal();
+        var shown = Display.Render(Vendor, Questionnaire.BuildResults(questions, rows), console, now: Now);
+        return (console.Output, shown);
     }
 }
