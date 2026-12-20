@@ -87,7 +87,14 @@
         },
         scroll: () => {
             const messages = document.querySelector(".messages");
-            if (messages) messages.scrollTop = messages.scrollHeight;
+            if (!messages) return;
+            messages.scrollTop = messages.scrollHeight;
+            // On narrow screens the page scrolls and the composer is fixed; keep the latest message just above it.
+            const composer = document.querySelector(".composer");
+            const last = messages.lastElementChild;
+            if (composer && last && getComputedStyle(composer).position === "fixed") {
+                window.scrollBy(0, last.getBoundingClientRect().bottom - composer.getBoundingClientRect().top + 16);
+            }
         }
     };
 })();
