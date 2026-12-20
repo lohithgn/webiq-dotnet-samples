@@ -26,7 +26,7 @@ internal static class Display
 
         output.Write(new Panel(new Rows(
                 Line(($"Vendor: {TerminalText(vendor.Name)} ({vendor.Pages.Count} pages, {results.Answers.Length} questions)", Bold)),
-                Line(("Browse requests: ", Dim), (Invariant($"{vendor.Pages.Count * results.Answers.Length:N0}"), Plain),
+                Line(("Initial Browse requests: ", Dim), (Invariant($"{vendor.Pages.Count * results.Answers.Length:N0}"), Plain),
                     ("; live crawl: ", Dim), (liveCrawl ? "on" : "off", Plain)),
                 Line(("Pre-filled answers for human review. Check each source before you rely on it.", Warning))))
             .Header("Vendor security questionnaire").Border(BoxBorder.Rounded).BorderColor(Color.Blue));

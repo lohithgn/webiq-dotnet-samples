@@ -93,12 +93,12 @@ With `--live-crawl`, each request that returned HTTP 404 (not in the index) is s
 
 **Browse returns** up to 3,000 characters of passages per question and page. These stay in memory for [model input](#add-your-own-model); the app doesn't print full passage payloads.
 
-**The terminal shows** the results with [Spectre.Console](https://spectreconsole.net/): a header panel with the vendor, page and question counts, the number of Browse requests, and whether live crawl is on. A spinner runs while the requests are in flight. For each question, each selected source shows its title (a clickable link in terminals that support links), a short quote from the part of the passage that matches the most question words (skipping the page title), the link, and the crawl date. Quotes from the same page share one 200-character budget across the run. When no quote fits, the app still links to the source. Pages that returned no passages are listed in a table, and a summary panel reports the characters received and shown.
+**The terminal shows** the results with [Spectre.Console](https://spectreconsole.net/): a header panel with the vendor, page and question counts, the number of initial Browse requests (retries and live-crawl fallbacks can add more), and whether live crawl is on. A spinner runs while the requests are in flight. For each question, each selected source shows its title (a clickable link in terminals that support links), a short quote from the part of the passage that matches the most question words (skipping the page title), the link, and the crawl date. Quotes from the same page share one 200-character budget across the run. When no quote fits, the app still links to the source. Pages that returned no passages are listed in a table, and a summary panel reports the characters received and shown.
 
 ```text
 ╭─Vendor security questionnaire─────────────────────────────────────────────────╮
 │ Vendor: Example vendor (5 pages, 8 questions)                                 │
-│ Browse requests: 40; live crawl: off                                          │
+│ Initial Browse requests: 40; live crawl: off                                  │
 │ Pre-filled answers for human review. Check each source before you rely on it. │
 ╰───────────────────────────────────────────────────────────────────────────────╯
 
