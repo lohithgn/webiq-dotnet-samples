@@ -8,7 +8,7 @@ public sealed class ChatAndPresentationTests
     [Fact]
     public async Task IterativeTurnCountsRetriesAndProjectsMetadataWithoutPassages()
     {
-        var config = AppConfig.Parse(TestData.ConfigJson);
+        var config = TestData.Config();
         var model = new TestData.FakeModel(TestData.Initial, TestData.FollowUp, TestData.Stop, TestData.Answer);
         var search = new FakeSearch((queries, remaining) =>
         {
@@ -33,7 +33,7 @@ public sealed class ChatAndPresentationTests
     [InlineData(true)]
     public async Task OnlyTransientFollowUpCanReturnPartialEvidence(bool quota)
     {
-        var config = AppConfig.Parse(TestData.ConfigJson);
+        var config = TestData.Config();
         var model = new TestData.FakeModel(TestData.Initial, TestData.FollowUp, TestData.Answer);
         var search = new FakeSearch((queries, _) =>
         {
@@ -62,7 +62,7 @@ public sealed class ChatAndPresentationTests
     public async Task PreferenceOnlyTurnSkipsSearchAndResetDropsHistory()
     {
         const string noSearch = """{"mode":"initial","use_stored_preferences":false,"queries":[]}""";
-        var config = AppConfig.Parse(TestData.ConfigJson);
+        var config = TestData.Config();
         var model = new TestData.FakeModel(noSearch, TestData.Answer, noSearch, TestData.Answer, noSearch, TestData.Answer);
         var search = new FakeSearch((_, _) => throw new InvalidOperationException("Unexpected search"));
         using var sessions = new SessionStore(config.Server, TimeProvider.System);
@@ -81,7 +81,7 @@ public sealed class ChatAndPresentationTests
     public async Task PendingTurnCannotRestoreDeletedSession()
     {
         const string noSearch = """{"mode":"initial","use_stored_preferences":false,"queries":[]}""";
-        var config = AppConfig.Parse(TestData.ConfigJson);
+        var config = TestData.Config();
         var model = new TestData.FakeModel(noSearch, TestData.Answer);
         var search = new FakeSearch((_, _) => throw new InvalidOperationException("Unexpected search"));
         using var sessions = new SessionStore(config.Server, TimeProvider.System);
@@ -102,7 +102,7 @@ public sealed class ChatAndPresentationTests
     {
         const string noSearch = """{"mode":"initial","use_stored_preferences":false,"queries":[]}""";
         const string secondAnswer = """{"message":"Second answer","preferences":{"actors":["Example Actor"]}}""";
-        var config = AppConfig.Parse(TestData.ConfigJson);
+        var config = TestData.Config();
         var model = new TestData.FakeModel(noSearch, TestData.Answer, noSearch, secondAnswer);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         model.BeforeComplete = ct => model.Requests.Count == 2 ? releaseFirst.Task.WaitAsync(ct) : Task.CompletedTask;

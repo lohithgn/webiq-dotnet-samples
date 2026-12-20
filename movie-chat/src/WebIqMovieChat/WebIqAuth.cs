@@ -10,12 +10,13 @@ public sealed class WebIqAuth : IDisposable
     private readonly X509Certificate2 certificate;
     private readonly ClientCertificateCredential credential;
 
-    public WebIqAuth(Func<string, string?> env)
+    public WebIqAuth(Func<string, string?> settings)
     {
-        var tenant = AppConfig.Required(env, "AZURE_TENANT_ID");
-        var client = AppConfig.Required(env, "AZURE_CLIENT_ID");
-        var path = AppConfig.Required(env, "AZURE_CLIENT_CERTIFICATE_PATH");
-        var password = env("AZURE_CLIENT_CERTIFICATE_PASSWORD");
+        var tenant = AppConfig.Required(settings, "AZURE_TENANT_ID");
+        var client = AppConfig.Required(settings, "AZURE_CLIENT_ID");
+        var path = AppConfig.Required(settings, "AZURE_CLIENT_CERTIFICATE_PATH");
+        // appsettings.json ships an empty password; treat it as an unencrypted PEM.
+        var password = settings("AZURE_CLIENT_CERTIFICATE_PASSWORD") is { Length: > 0 } value ? value : null;
         var pem = password is null ? X509Certificate2.CreateFromPemFile(path) :
             X509Certificate2.CreateFromEncryptedPemFile(path, password);
         using (pem)

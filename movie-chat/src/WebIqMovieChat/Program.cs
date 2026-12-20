@@ -6,21 +6,20 @@ builder.WebHost.UseStaticWebAssets();
 builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton(new RetrievalLogging(
-    Environment.GetEnvironmentVariable("MOVIE_CHAT_LOG_RETRIEVAL_DETAILS") != "false"));
+builder.Services.AddSingleton(new RetrievalLogging(!string.Equals(
+    builder.Configuration["MOVIE_CHAT_LOG_RETRIEVAL_DETAILS"]?.Trim(), "false", StringComparison.OrdinalIgnoreCase)));
 
 AppConfig? config = null;
 string? setupError = null;
-Func<string, string?> env = Environment.GetEnvironmentVariable;
+Func<string, string?> settingsValue = name => builder.Configuration[name];
 try
 {
-    var configPath = env("MOVIE_CHAT_CONFIG") ?? Path.Combine(AppContext.BaseDirectory, "config.json");
-    config = AppConfig.Parse(File.ReadAllText(configPath));
+    config = AppConfig.From(builder.Configuration);
     config.ValidateOpenAi();
-    var key = AppConfig.Required(env, "AZURE_OPENAI_API_KEY");
-    AppConfig.Required(env, "AZURE_TENANT_ID");
-    AppConfig.Required(env, "AZURE_CLIENT_ID");
-    AppConfig.Required(env, "AZURE_CLIENT_CERTIFICATE_PATH");
+    var key = AppConfig.Required(settingsValue, "AZURE_OPENAI_API_KEY");
+    AppConfig.Required(settingsValue, "AZURE_TENANT_ID");
+    AppConfig.Required(settingsValue, "AZURE_CLIENT_ID");
+    AppConfig.Required(settingsValue, "AZURE_CLIENT_CERTIFICATE_PATH");
     var guidance = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Prompts", "webiq-query-guidance.txt")).Trim();
     if (guidance.Length == 0)
         throw new ConfigurationException("Web IQ query guidance is empty.");
@@ -31,7 +30,7 @@ try
     builder.Services.AddSingleton(sp => new QueryPlanner(sp.GetRequiredService<IModelCompletion>(), guidance,
         settings.Planning, sp.GetRequiredService<TimeProvider>()));
     builder.Services.AddSingleton(sp => new SessionStore(settings.Server, sp.GetRequiredService<TimeProvider>()));
-    builder.Services.AddSingleton(_ => new WebIqAuth(env));
+    builder.Services.AddSingleton(_ => new WebIqAuth(settingsValue));
     builder.Services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
@@ -43,10 +42,10 @@ try
     builder.Services.AddSingleton<MovieModel>();
     builder.Services.AddSingleton<MovieChatService>();
 }
-catch (Exception error) when (error is ConfigurationException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException)
+catch (Exception error) when (error is ConfigurationException or IOException or UnauthorizedAccessException or ArgumentException)
 {
     setupError = error is ConfigurationException ? error.Message :
-        "Check that config.json is valid and that the configuration and query guidance files are readable.";
+        "Check the app settings and that the query guidance file is readable.";
 }
 
 if (string.IsNullOrEmpty(builder.Configuration["urls"]))

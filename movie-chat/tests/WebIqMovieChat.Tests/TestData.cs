@@ -1,15 +1,32 @@
+using Microsoft.Extensions.Configuration;
+
 namespace WebIqMovieChat.Tests;
 
 internal static class TestData
 {
-    public const string ConfigJson = """
-        {
-          "webiq": {"base_url":"https://api.microsoft.ai/v3","max_response_length":18000,"max_sources":30},
-          "azure_openai":{"endpoint":"https://movies.openai.azure.com/","deployment":"example","api_version":"2024-12-01-preview"},
-          "query_planning":{"mode":"iterative","max_iterations":5,"max_queries_per_iteration":5},
-          "server":{"port":3000,"session_ttl_minutes":120,"max_history_messages":12}
-        }
-        """;
+    public static Dictionary<string, string?> Settings() => new()
+    {
+        ["WebIq:BaseUrl"] = "https://api.microsoft.ai/v3",
+        ["WebIq:MaxResponseLength"] = "18000",
+        ["WebIq:MaxSources"] = "30",
+        ["AzureOpenAI:Endpoint"] = "https://movies.openai.azure.com/",
+        ["AzureOpenAI:Deployment"] = "example",
+        ["AzureOpenAI:ApiVersion"] = "2024-12-01-preview",
+        ["QueryPlanning:Mode"] = "iterative",
+        ["QueryPlanning:MaxIterations"] = "5",
+        ["QueryPlanning:MaxQueriesPerIteration"] = "5",
+        ["Server:Port"] = "3000",
+        ["Server:SessionTtlMinutes"] = "120",
+        ["Server:MaxHistoryMessages"] = "12"
+    };
+
+    public static AppConfig Config(Action<Dictionary<string, string?>>? change = null)
+    {
+        var settings = Settings();
+        change?.Invoke(settings);
+        return AppConfig.From(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
+    }
+
     public const string Initial = """
         {"mode":"initial","use_stored_preferences":false,"queries":[{"query":"award winners","purpose":"retrieve award results","auto_mode":"advanced"}]}
         """;
