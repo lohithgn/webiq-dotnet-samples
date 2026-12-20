@@ -14,9 +14,23 @@ The app makes one initial Browse request per question and page: **40 requests** 
 
 ## Get started
 
-From the repository root, enter the sample directory and run the app.
+From the repository root, enter the sample directory, store your key, and run the app.
 
-### Windows (PowerShell)
+### Local development: .NET user secrets (recommended)
+
+For local development, store the key once as a [.NET user secret](https://learn.microsoft.com/aspnet/core/security/app-secrets). It stays in your user profile, outside the repository, so you don't set it in every shell. This option is a .NET addition to the upstream sample.
+
+```powershell
+cd vendor-questionnaire
+dotnet user-secrets set WEBIQ_API_KEY "<your Web IQ API key>" --project .\src\WebIqVendorQuestionnaire
+dotnet run --project .\src\WebIqVendorQuestionnaire
+```
+
+On macOS/Linux, use `./src/WebIqVendorQuestionnaire` for the project path. Check the stored value with `dotnet user-secrets list --project .\src\WebIqVendorQuestionnaire`, and remove it with `dotnet user-secrets remove WEBIQ_API_KEY --project .\src\WebIqVendorQuestionnaire`. User secrets are stored unencrypted. They are a development convenience, not a secret vault.
+
+### Alternative: environment variable
+
+#### Windows (PowerShell)
 
 ```powershell
 cd vendor-questionnaire
@@ -24,7 +38,7 @@ $env:WEBIQ_API_KEY = "<your Web IQ API key>"
 dotnet run --project .\src\WebIqVendorQuestionnaire
 ```
 
-### macOS/Linux (Bash)
+#### macOS/Linux (Bash)
 
 ```bash
 cd vendor-questionnaire
@@ -32,17 +46,11 @@ export WEBIQ_API_KEY="<your Web IQ API key>"
 dotnet run --project ./src/WebIqVendorQuestionnaire
 ```
 
-### Optional: .NET user secrets
+### Configuration
 
-Instead of setting `WEBIQ_API_KEY` in each shell, you can store it once as a [.NET user secret](https://learn.microsoft.com/aspnet/core/security/app-secrets) without typing it on the command line. An environment variable still takes precedence. This option is a .NET addition to the upstream sample.
+The app reads `WEBIQ_API_KEY` from [appsettings.json](src/WebIqVendorQuestionnaire/appsettings.json), then .NET user secrets, then environment variables. A later source wins, so an environment variable overrides a user secret, and a user secret overrides `appsettings.json`. A blank environment variable still overrides a secret and is reported as missing.
 
-```powershell
-@{ WEBIQ_API_KEY = (Read-Host "Web IQ API key" -MaskInput) } | ConvertTo-Json |
-  dotnet user-secrets set --project .\src\WebIqVendorQuestionnaire
-dotnet run --project .\src\WebIqVendorQuestionnaire
-```
-
-User secrets are stored unencrypted in your user profile, outside the repository. They are a development convenience, not a secret vault. Remove the key with `dotnet user-secrets remove WEBIQ_API_KEY --project .\src\WebIqVendorQuestionnaire`.
+`appsettings.json` is checked in with the key blank. Leave it blank and use user secrets locally, so the key is never committed.
 
 [vendor.json](vendor.json) lists Microsoft's public trust and compliance pages. [questions.json](questions.json) asks about data location, retention after a contract ends, certifications, encryption, subprocessors, breach notification, deletion requests, and use of customer data for AI training.
 
@@ -85,9 +93,16 @@ With `--live-crawl`, each request that returned HTTP 404 (not in the index) is s
 
 **Browse returns** up to 3,000 characters of passages per question and page. These stay in memory for [model input](#add-your-own-model); the app doesn't print full passage payloads.
 
-**The terminal shows** each selected source's title, link, crawl date, and a short quote from the part of the passage that matches the most question words, skipping the page title. Quotes from the same page share one 200-character budget across the run. When no quote fits, the app still links to the source. It reports the characters received and shown, both per displayed source and in a final summary.
+**The terminal shows** the results with [Spectre.Console](https://spectreconsole.net/): a header panel with the vendor, page and question counts, the number of Browse requests, and whether live crawl is on. A spinner runs while the requests are in flight. For each question, each selected source shows its title (a clickable link in terminals that support links), a short quote from the part of the passage that matches the most question words (skipping the page title), the link, and the crawl date. Quotes from the same page share one 200-character budget across the run. When no quote fits, the app still links to the source. Pages that returned no passages are listed in a table, and a summary panel reports the characters received and shown.
 
 ```text
+╭─Vendor security questionnaire─────────────────────────────────────────────────╮
+│ Vendor: Example vendor (5 pages, 8 questions)                                 │
+│ Browse requests: 40; live crawl: off                                          │
+│ Pre-filled answers for human review. Check each source before you rely on it. │
+╰───────────────────────────────────────────────────────────────────────────────╯
+
+──────────────────────────────────────────────────────────────────────────────
 [1] Where is customer data stored, and can the customer choose the region?
   Source 1: Example trust page
     "...Synthetic example: customers can choose a storage region."
@@ -95,13 +110,19 @@ With `--live-crawl`, each request that returned HTTP 404 (not in the index) is s
     2,840 characters returned, ready for your model; 57 shown
     Crawled: 2026-11-04T08:00:00Z (2 days ago); last updated: not provided
 
+──────────────────────────────────────────────────────────────────────────────
 [2] How long is customer data kept after the contract ends?
   Not found on these pages.
 
-Browse returned 32 passages (61,200 characters) from 4 page(s), ready as model input in this run; 640 characters are shown here.
+╭─Summary────────────────────────────────────────────────────────────────────╮
+│ Browse returned 32 passages (61,200 characters) from 4 page(s), ready as   │
+│ model input in this run; 640 characters are shown here.                    │
+│ Nothing was saved. Read the original pages before you answer the           │
+│ questionnaire.                                                             │
+╰────────────────────────────────────────────────────────────────────────────╯
 ```
 
-This example uses synthetic text and a reserved example domain, not saved API output. The 200-character limit follows the Use and Display Requirements in the [Web IQ Terms of Use](https://www.microsoft.com/en-us/webiq/webiq-legal). A website owner can set a lower limit that the sample can't detect.
+This example uses synthetic text and a reserved example domain, not saved API output, and omits colours. Page titles, questions, quotes, and error reasons are printed as plain text, never as Spectre markup. The 200-character limit follows the Use and Display Requirements in the [Web IQ Terms of Use](https://www.microsoft.com/en-us/webiq/webiq-legal). A website owner can set a lower limit that the sample can't detect.
 
 ### How sources are picked
 

@@ -1,6 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+using Spectre.Console;
+
 namespace WebIqVendorQuestionnaire;
 
 internal static class Cli
@@ -18,7 +20,7 @@ internal static class Cli
     private static readonly string[] OptionNames = ["--help", "--vendor", "--questions", "--live-crawl"];
 
     internal static async Task<int> RunAsync(string[] args, bool isInteractive, Func<string?> getApiKey,
-        TextWriter output, TextWriter error, Func<HttpClient> createHttpClient, CancellationToken cancellationToken = default)
+        IAnsiConsole output, IAnsiConsole error, Func<HttpClient> createHttpClient, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -30,7 +32,7 @@ internal static class Cli
             catch (FormatException formatError)
             {
                 error.WriteLine(Usage);
-                error.WriteLine($"Error: {formatError.Message}");
+                WriteError(error, formatError.Message);
                 return 2;
             }
             if (options.Help)
@@ -46,26 +48,26 @@ internal static class Cli
                     "disabled; this sample does not save results.");
             var apiKey = getApiKey();
             if (string.IsNullOrWhiteSpace(apiKey))
-                throw new ArgumentException("Set WEBIQ_API_KEY to a Web IQ API key with Browse access, as a .NET user secret or an environment variable.");
+                throw new ArgumentException("Set WEBIQ_API_KEY to a Web IQ API key with Browse access, as a .NET user secret, an environment variable, or in appsettings.json.");
             var vendor = Config.LoadVendor(options.VendorPath);
             var questions = Config.LoadQuestions(options.QuestionsPath);
             Config.CheckRequestCount(vendor, questions);
 
             using var http = createHttpClient();
             var client = new BrowseClient(apiKey, http);
-            var rows = await Questionnaire.CollectAsync(client, vendor, questions, options.LiveCrawl,
-                error.WriteLine, cancellationToken);
+            var rows = await WithProgressAsync(error, progress => Questionnaire.CollectAsync(client, vendor,
+                questions, options.LiveCrawl, progress, cancellationToken));
             var results = Questionnaire.BuildResults(questions, rows);
             cancellationToken.ThrowIfCancellationRequested();
 
             // For each answer, ModelInput.Build(answer.Question, answer.Pages) prepares your prompt.
             // If you add a model call here, use ModelInput.CheckAnswer before showing a draft.
-            Display.Render(vendor, results, output);
+            Display.Render(vendor, results, output, options.LiveCrawl);
             return 0;
         }
         catch (Exception exception) when (exception is BrowseException or ArgumentException)
         {
-            error.WriteLine($"Error: {exception.Message}");
+            WriteError(error, exception.Message);
             return 1;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -78,6 +80,25 @@ internal static class Cli
         {
             return 1; // The terminal output stream is no longer available.
         }
+    }
+
+    // An interactive terminal gets a spinner; otherwise each progress message is written on its own line.
+    private static async Task<T> WithProgressAsync<T>(IAnsiConsole console, Func<Action<string>, Task<T>> work)
+    {
+        if (!console.Profile.Capabilities.Interactive)
+            return await work(message => console.Write(new Text(message + Environment.NewLine, Color.Grey)));
+
+        return await console.Status().Spinner(Spinner.Known.Dots).SpinnerStyle(Style.Parse("blue"))
+            .StartAsync("Preparing Browse requests...", context =>
+                work(message => context.Status(Markup.Escape(message))));
+    }
+
+    private static void WriteError(IAnsiConsole console, string message)
+    {
+        var line = new Paragraph();
+        line.Append("Error: ", new Style(Color.Red, decoration: Decoration.Bold));
+        line.Append(message + Environment.NewLine);
+        console.Write(line);
     }
 
     private static Options Parse(string[] args)
