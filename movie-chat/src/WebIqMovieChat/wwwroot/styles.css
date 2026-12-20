@@ -652,11 +652,12 @@ textarea:disabled {
   }
 }
 
-/* On narrow or short screens the page scrolls, but the composer stays pinned to the bottom. */
+/* On narrow or short screens the page scrolls; the composer is fixed to the viewport bottom. */
 @media (max-width: 800px), (max-height: 560px) {
   .app-shell {
     height: auto;
     min-height: 100dvh;
+    padding-bottom: 8rem;
   }
 
   .workspace {
@@ -669,14 +670,22 @@ textarea:disabled {
   }
 
   .chat-panel {
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto auto;
   }
 
   .composer {
-    position: sticky;
+    position: fixed;
+    right: 0;
     bottom: 0;
+    left: 0;
     z-index: 1;
-    padding-bottom: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-top: 1px solid rgb(255 255 255 / 12%);
     background: #17151d;
+    box-shadow: 0 -12px 32px rgb(0 0 0 / 35%);
+  }
+
+  .composer textarea {
+    max-height: 25vh;
   }
 }
