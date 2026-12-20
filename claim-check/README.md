@@ -33,7 +33,7 @@ dotnet user-secrets set WEBIQ_API_KEY "<your Web IQ API key>" --project src/WebI
 dotnet run --project src/WebIqClaimCheck
 ```
 
-Check the stored value with `dotnet user-secrets list --project src/WebIqClaimCheck`, and remove it with `dotnet user-secrets remove WEBIQ_API_KEY --project src/WebIqClaimCheck`. User secrets are stored unencrypted in your user profile (`%APPDATA%\Microsoft\UserSecrets` on Windows, `~/.microsoft/usersecrets` on macOS/Linux). They stay out of source control but are a development convenience, not a secret vault.
+The key appears in the command line, so your shell may save it in its history. Clear that history entry afterwards if this matters on your machine. Check the stored value with `dotnet user-secrets list --project src/WebIqClaimCheck`, and remove it with `dotnet user-secrets remove WEBIQ_API_KEY --project src/WebIqClaimCheck`. User secrets are stored unencrypted in your user profile (`%APPDATA%\Microsoft\UserSecrets` on Windows, `~/.microsoft/usersecrets` on macOS/Linux). They stay out of source control but are a development convenience, not a secret vault.
 
 ### Alternative: environment variable
 
