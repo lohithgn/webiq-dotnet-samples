@@ -54,7 +54,7 @@ dotnet build
 dotnet run --no-build --project src/WebIqMovieChat
 ```
 
-Build and publish copy `appsettings.json` and the query guidance to the output directory. Restart after changing settings or user secrets. Build mode does not change diagnostic behavior or add authentication. `dotnet run --no-build` still uses the Development launch profile; running the compiled DLL directly does not, so set `ASPNETCORE_ENVIRONMENT=Development` or use environment variables there.
+Build and publish copy `appsettings.json` and the query guidance to the output directory, and the app reads them from there. After editing either file, rebuild (plain `dotnet run` does this automatically); `--no-build` and the compiled DLL keep the previous copies. User-secret and environment-variable changes need only a restart. Build mode does not change diagnostic behavior or add authentication. `dotnet run --no-build` still uses the Development launch profile; running the compiled DLL directly does not, so set `ASPNETCORE_ENVIRONMENT=Development` or use environment variables there.
 
 ## Example conversations
 
