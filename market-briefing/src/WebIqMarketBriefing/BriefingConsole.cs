@@ -1,24 +1,25 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Net;
 using System.Text;
-using System.Text.RegularExpressions;
+using Markdig;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
 using MDView;
 using Spectre.Console;
 
 // All text from users, Web IQ, or the model is escaped or passed as plain Text, never as Spectre markup.
-internal sealed partial class BriefingConsole(IAnsiConsole console, bool animate)
+internal sealed class BriefingConsole(IAnsiConsole console, bool animate)
 {
     internal void Summary(Options options, IReadOnlyList<string> queries, DateOnly start, DateOnly end)
     {
         var grid = new Grid().AddColumn(new GridColumn().NoWrap()).AddColumn();
-        grid.AddRow(new Markup("[grey]Topic[/]"), new Text(options.Topic));
+        grid.AddRow(new Markup("[grey]Topic[/]"), new Text(Clean(options.Topic)));
         grid.AddRow(new Markup("[grey]Window[/]"),
             new Text(string.Create(CultureInfo.InvariantCulture, $"{start:yyyy-MM-dd} to {end:yyyy-MM-dd}")));
-        grid.AddRow(new Markup("[grey]Region[/]"), new Text(options.Region));
+        grid.AddRow(new Markup("[grey]Region[/]"), new Text(Clean(options.Region)));
         grid.AddRow(new Markup("[grey]Web IQ auth[/]"), new Text(options.Auth));
         grid.AddRow(new Markup(options.Queries.Count == 0 ? "[grey]Generated queries[/]" : "[grey]Queries[/]"),
-            new Text(string.Join('\n', queries.Select(query => "• " + query))));
+            new Text(string.Join('\n', queries.Select(query => "• " + Clean(query)))));
         console.Write(new Panel(grid).Header("Web IQ Market Briefing").RoundedBorder().BorderColor(Color.Blue));
     }
 
@@ -59,30 +60,59 @@ internal sealed partial class BriefingConsole(IAnsiConsole console, bool animate
             .RoundedBorder().BorderColor(Color.Green));
 
     internal static void Error(IAnsiConsole console, string message) =>
-        console.MarkupLine($"[red]Error:[/] {Markup.Escape(message)}");
+        console.MarkupLine($"[red]Error:[/] {Markup.Escape(Clean(message))}");
 
-    // MDView prints raw HTML and HTML entities literally, so drop the report's source anchors and
-    // turn entities back into characters (backslash-escaped so Markdown doesn't reinterpret them).
-    // Only the console preview changes; the Markdown file keeps its anchors and entities.
-    internal static string ForConsole(string markdown) =>
-        Entity().Replace(SourceAnchor().Replace(markdown, ""), match =>
+    // MDView shows raw HTML tags and entities literally and re-encodes '%' in link targets, so the
+    // preview drops inline HTML (the report's source anchors), decodes entities outside code, and
+    // unlinks links whose target has percent escapes (the visible URL text remains). Control
+    // characters are removed so report text can't drive the terminal. The Markdown file is unchanged.
+    internal static string ForConsole(string markdown)
+    {
+        var document = Markdown.Parse(markdown, Pipeline);
+        var edits = new List<(int Start, int Length, string Text)>();
+        foreach (var inline in document.Descendants<Inline>())
         {
-            var decoded = WebUtility.HtmlDecode(match.Value);
-            if (decoded == match.Value)
-                return match.Value;
-            var text = new StringBuilder();
-            foreach (var character in decoded)
+            switch (inline)
             {
-                if (char.IsAscii(character) && (char.IsPunctuation(character) || char.IsSymbol(character)))
-                    text.Append('\\');
-                text.Append(character);
+                case HtmlInline html:
+                    edits.Add((html.Span.Start, html.Span.Length, ""));
+                    break;
+                case HtmlEntityInline entity:
+                    edits.Add((entity.Span.Start, entity.Span.Length, MarkdownLiteral(entity.Transcoded.ToString())));
+                    break;
+                case LinkInline { IsImage: false } link when link.Url?.Contains('%') == true:
+                    if (link.FirstChild is null || link.LastChild is null)
+                    {
+                        edits.Add((link.Span.Start, link.Span.Length, ""));
+                        break;
+                    }
+                    edits.Add((link.Span.Start, link.FirstChild.Span.Start - link.Span.Start, ""));
+                    edits.Add((link.LastChild.Span.End + 1, link.Span.End - link.LastChild.Span.End, ""));
+                    break;
             }
-            return text.ToString();
-        });
+        }
 
-    [GeneratedRegex("""<a id="source-\d+"></a>""")]
-    private static partial Regex SourceAnchor();
+        var text = new StringBuilder(markdown);
+        foreach (var (start, length, replacement) in edits.OrderByDescending(edit => edit.Start))
+            text.Remove(start, length).Insert(start, replacement);
+        return Clean(text.ToString());
+    }
 
-    [GeneratedRegex("&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")]
-    private static partial Regex Entity();
+    internal static string Clean(string text) =>
+        string.Concat(text.Where(character => !char.IsControl(character) || character is '\n' or '\r' or '\t'));
+
+    private static string MarkdownLiteral(string text)
+    {
+        var literal = new StringBuilder();
+        foreach (var character in text)
+        {
+            if (char.IsAscii(character) && (char.IsPunctuation(character) || char.IsSymbol(character)))
+                literal.Append('\\');
+            literal.Append(character);
+        }
+        return literal.ToString();
+    }
+
+    private static readonly MarkdownPipeline Pipeline =
+        new MarkdownPipelineBuilder().UseAdvancedExtensions().UsePreciseSourceLocation().Build();
 }
