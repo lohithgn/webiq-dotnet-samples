@@ -441,7 +441,7 @@ public sealed class BriefingTests
         var console = new TestConsole().Width(200).EmitAnsiSequences();
         new BriefingConsole(console, animate: false).Preview(markdown);
         Assert.DoesNotContain("%2520", console.Output);
-        Assert.DoesNotContain("\u001b[2J", console.Output);
+        Assert.DoesNotContain("\u001b[2J", console.Output, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -462,6 +462,11 @@ public sealed class BriefingTests
         Assert.Contains(path, output);
         Assert.Contains("3 sources", output);
         Assert.Contains("Error: bad [value]", output);
+
+        var escaped = new TestConsole().Width(200).EmitAnsiSequences();
+        new BriefingConsole(escaped, animate: false).Done(Path.Combine(Path.GetTempPath(), "a\u001b[2Jb.md"), 1, TimeSpan.Zero);
+        Assert.DoesNotContain("\u001b[2J", escaped.Output, StringComparison.Ordinal);
+        Assert.Contains("a[2Jb.md", escaped.Output);
     }
 
     private static Evidence Source(int id) => new($"Source {id}", $"https://example.com/{id}", "Passage",

@@ -54,7 +54,7 @@ internal sealed class BriefingConsole(IAnsiConsole console, bool animate)
     internal void Done(string path, int sources, TimeSpan elapsed) =>
         console.Write(new Panel(new Rows(
                 new Markup("[green]Briefing written[/]"),
-                new Text(path, new Style(Color.Blue, link: new Uri(path).AbsoluteUri)),
+                new Text(Clean(path), new Style(Color.Blue, link: new Uri(path).AbsoluteUri)),
                 new Markup(string.Create(CultureInfo.InvariantCulture,
                     $"[grey]{sources} sources · {elapsed.TotalSeconds:F1}s[/]"))))
             .RoundedBorder().BorderColor(Color.Green));
