@@ -7,10 +7,23 @@ namespace WebIqScopes;
 public static class Settings
 {
     public static IConfiguration Build() => Build(
-        Path.Combine(AppContext.BaseDirectory, "appsettings.json"),
-        typeof(Settings).Assembly.GetCustomAttribute<UserSecretsIdAttribute>() is { } id
-            ? PathHelper.GetSecretsPathFromSecretsId(id.UserSecretsId) : null,
-        environment: null);
+        Path.Combine(AppContext.BaseDirectory, "appsettings.json"), SecretsPath(), environment: null);
+
+    // Accounts without a user profile (no APPDATA/HOME) have no secrets location; skip it so
+    // appsettings.json and environment variables still work.
+    private static string? SecretsPath()
+    {
+        if (typeof(Settings).Assembly.GetCustomAttribute<UserSecretsIdAttribute>() is not { } id)
+            return null;
+        try
+        {
+            return PathHelper.GetSecretsPathFromSecretsId(id.UserSecretsId);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
 
     // Later sources win: appsettings.json, then .NET user secrets, then environment variables.
     // A blank environment variable still overrides a secret, so validation reports the setting as missing.
