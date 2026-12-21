@@ -59,8 +59,8 @@ public sealed class ConfigAndWebIqTests
         {
             var appsettings = Path.Combine(folder.FullName, "appsettings.json");
             var secrets = Path.Combine(folder.FullName, "secrets.json");
-            File.WriteAllText(appsettings, """{"WEBIQ_API_KEY":"","PORT":"8765"}""");
-            File.WriteAllText(secrets, """{"WEBIQ_API_KEY":"secret-key"}""");
+            File.WriteAllText(appsettings, """{"FOUNDRY_VOICE_AGENT_TEST_ORDER":"appsettings"}""");
+            File.WriteAllText(secrets, """{"FOUNDRY_VOICE_AGENT_TEST_ORDER":"secrets"}""");
             var builder = new ConfigurationBuilder().AddJsonFile(appsettings)
                 .AddEnvironmentVariables("FOUNDRY_VOICE_AGENT_TEST_").AddEnvironmentVariables();
             SampleSettings.AddUserSecrets(builder, secrets);
@@ -70,7 +70,7 @@ public sealed class ConfigAndWebIqTests
             Assert.Equal(secrets, Assert.IsType<JsonConfigurationSource>(builder.Sources[2]).FileProvider!
                 .GetFileInfo(((JsonConfigurationSource)builder.Sources[2]).Path!).PhysicalPath);
             Assert.IsType<EnvironmentVariablesConfigurationSource>(builder.Sources[3]);
-            Assert.Equal("secret-key", builder.Build()["WEBIQ_API_KEY"]);
+            Assert.Equal("secrets", builder.Build()["FOUNDRY_VOICE_AGENT_TEST_ORDER"]);
         }
         finally
         {
