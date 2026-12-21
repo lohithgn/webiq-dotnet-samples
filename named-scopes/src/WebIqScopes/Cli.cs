@@ -6,6 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Azure.Core;
 using Azure.Identity;
+using Spectre.Console;
 
 namespace WebIqScopes;
 
@@ -29,15 +30,19 @@ public static class Cli
     {
         string? value = environment(name);
         if (string.IsNullOrWhiteSpace(value) || value.StartsWith('<'))
-            throw new SampleException($"Set {name} to a non-placeholder value (.NET user secret or environment variable) before running.");
+            throw new SampleException($"Set {name} to a non-placeholder value (appsettings.json, .NET user secret, or environment variable) before running.");
         return value;
     }
 
     public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter errors,
         Func<string, string?>? environment = null, HttpClient? http = null,
-        Func<Task<string>>? acquireToken = null)
+        Func<Task<string>>? acquireToken = null, IAnsiConsole? console = null, IAnsiConsole? errorConsole = null)
     {
         environment ??= Environment.GetEnvironmentVariable;
+        Task<T> Busy<T>(string status, Func<Task<T>> work) =>
+            console?.Profile.Capabilities.Interactive is true
+                ? console.Status().StartAsync(status, _ => work())
+                : work();
         try
         {
             if (args.Length == 0 || args.SequenceEqual(["--help"]) ||
@@ -109,7 +114,8 @@ public static class Cli
             string? account = command is "discover" or "search" ? null : Required(environment, "WEBIQ_BILLING_ACCOUNT_ID");
             bool apiKey = command == "search" && auth == "api-key";
             string credential = apiKey ? Required(environment, "WEBIQ_API_KEY") :
-                await (acquireToken is null ? CertificateTokenAsync(environment) : acquireToken());
+                await Busy("Requesting an Entra token...",
+                    () => acquireToken is null ? CertificateTokenAsync(environment) : acquireToken());
             using var ownedHttp = http is null ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
                 { Timeout = TimeSpan.FromSeconds(30) } : null;
             var client = new ScopesClient(http ?? ownedHttp!, credential, apiKey);
@@ -117,16 +123,30 @@ public static class Cli
             switch (command)
             {
                 case "discover":
-                    var customers = await client.DiscoverAsync();
+                    var customers = await Busy("Discovering authorized resources...", client.DiscoverAsync);
+                    if (console is not null)
+                    {
+                        RichOutput.Discover(console, customers);
+                        break;
+                    }
                     await output.WriteLineAsync(JsonSerializer.Serialize(customers, jsonOptions));
                     if (customers.GetArrayLength() == 0)
                         await output.WriteLineAsync("No authorized resources. Check workload registration and CustomerApiAccess.");
                     break;
                 case "list":
-                    await output.WriteLineAsync(JsonSerializer.Serialize(await client.ListAsync(account!, pageSize), jsonOptions));
+                    var scopes = await Busy("Listing scopes...", () => client.ListAsync(account!, pageSize));
+                    if (console is not null)
+                        RichOutput.List(console, scopes);
+                    else
+                        await output.WriteLineAsync(JsonSerializer.Serialize(scopes, jsonOptions));
                     break;
                 case "get":
-                    var snapshot = await client.GetAsync(account!, name);
+                    var snapshot = await Busy($"Reading {name}...", () => client.GetAsync(account!, name));
+                    if (console is not null)
+                    {
+                        RichOutput.Get(console, name, snapshot.Definition, snapshot.Etag);
+                        break;
+                    }
                     await output.WriteLineAsync(JsonSerializer.Serialize(new
                     {
                         name, includeSites = snapshot.Definition.IncludeSites,
@@ -135,18 +155,32 @@ public static class Cli
                     break;
                 case "create":
                 case "replace":
-                    string nextEtag = command == "create"
-                        ? await client.CreateAsync(account!, name, definition!)
-                        : await client.ReplaceAsync(account!, name, definition!, etag!);
+                    string nextEtag = await Busy(command == "create" ? $"Creating {name}..." : $"Replacing {name}...",
+                        () => command == "create"
+                            ? client.CreateAsync(account!, name, definition!)
+                            : client.ReplaceAsync(account!, name, definition!, etag!));
+                    if (console is not null)
+                    {
+                        RichOutput.Written(console, nextEtag);
+                        break;
+                    }
                     await output.WriteLineAsync($"Authoring write succeeded. ETag: {nextEtag}");
                     await output.WriteLineAsync("Serving propagation is asynchronous; this is not a readiness signal.");
                     break;
                 case "delete":
-                    await client.DeleteAsync(account!, name, etag!);
-                    await output.WriteLineAsync("Scope deleted from authoring storage; serving propagation is asynchronous.");
+                    await Busy($"Deleting {name}...", async () => { await client.DeleteAsync(account!, name, etag!); return true; });
+                    if (console is not null)
+                        RichOutput.Deleted(console);
+                    else
+                        await output.WriteLineAsync("Scope deleted from authoring storage; serving propagation is asynchronous.");
                     break;
                 case "search":
-                    var outcome = await client.SearchAsync(name, positional[1], appId);
+                    var outcome = await Busy("Searching...", () => client.SearchAsync(name, positional[1], appId));
+                    if (console is not null)
+                    {
+                        RichOutput.Search(console, outcome);
+                        break;
+                    }
                     string status = outcome.ScopeApplied is true ? "scopeApplied: true" :
                         "the service did not report whether the scope was applied";
                     await output.WriteLineAsync($"Search returned {outcome.ResultCount} web results; {status}. Retrieved content was not printed.");
@@ -156,13 +190,21 @@ public static class Cli
         }
         catch (SampleException error)
         {
-            await errors.WriteLineAsync("Error: " + error.Message);
+            await WriteErrorAsync(error.Message);
             return 1;
         }
         catch (Exception error) when (error is AuthenticationFailedException or CryptographicException)
         {
-            await errors.WriteLineAsync("Error: Entra authentication failed. Check certificate settings and service access; credential details were not logged.");
+            await WriteErrorAsync("Entra authentication failed. Check certificate settings and service access; credential details were not logged.");
             return 1;
+        }
+
+        async Task WriteErrorAsync(string message)
+        {
+            if (errorConsole is not null)
+                RichOutput.Error(errorConsole, message);
+            else
+                await errors.WriteLineAsync("Error: " + message);
         }
     }
 
@@ -181,8 +223,10 @@ public static class Cli
         X509Certificate2 certificate;
         try
         {
+            // The blank placeholder in appsettings.json means "no password", not an empty password.
+            string? password = environment("AZURE_CLIENT_CERTIFICATE_PASSWORD");
             certificate = X509CertificateLoader.LoadPkcs12FromFile(path,
-                environment("AZURE_CLIENT_CERTIFICATE_PASSWORD"), CertificateStorageFlags(OperatingSystem.IsMacOS()));
+                string.IsNullOrEmpty(password) ? null : password, CertificateStorageFlags(OperatingSystem.IsMacOS()));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException)
         {

@@ -3,7 +3,9 @@
 > Ported as-is from the official Microsoft Web IQ sample
 > [`samples/dotnet/named-scopes`](https://github.com/microsoft/webiq-samples/tree/main/samples/dotnet/named-scopes)
 > (MIT). Additions: `NamedScopes.slnx`, so `dotnet build` and `dotnet test` work from
-> this directory, and macOS-compatible PFX key storage (see below).
+> this directory; macOS-compatible PFX key storage (see below); settings from
+> `appsettings.json` and .NET user secrets; and [Spectre.Console](https://spectreconsole.net/)
+> output in an interactive terminal.
 
 Manage named scopes through the Web IQ management API, then use an API- or UI-authored
 scope with the web endpoint. This self-contained console sample uses `HttpClient`
@@ -32,10 +34,49 @@ UI-authored scope needs no management credential.
 
 ## Build and configure
 
-Run from this sample directory:
+The sample reads six settings. [appsettings.json](src/WebIqScopes/appsettings.json)
+is checked in with every value blank:
+
+| Setting | Sensitive | Used by |
+| --- | --- | --- |
+| `WEBIQ_API_KEY` | Yes | API-key `search` |
+| `AZURE_CLIENT_CERTIFICATE_PASSWORD` | Yes (omit for an unencrypted PFX) | Management and Entra `search` |
+| `AZURE_TENANT_ID` | No | Management and Entra `search` |
+| `AZURE_CLIENT_ID` | No | Management and Entra `search` |
+| `AZURE_CLIENT_CERTIFICATE_PATH` | No | Management and Entra `search` |
+| `WEBIQ_BILLING_ACCOUNT_ID` | No | `list`, `get`, `create`, `replace`, `delete` |
+
+The app reads `appsettings.json`, then .NET user secrets, then environment variables.
+A later source wins, so an environment variable overrides a user secret, and a user
+secret overrides `appsettings.json`. A blank environment variable still overrides a
+secret and is reported as missing. Rebuild after editing `appsettings.json`, because
+the app reads the copy in its build output.
+
+### Local development: .NET user secrets
+
+Keep the sensitive settings out of `appsettings.json` and store them as
+[.NET user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets)
+instead (this is a .NET addition to the upstream sample). Run from this sample directory:
 
 ```powershell
 dotnet build src\WebIqScopes
+dotnet user-secrets set WEBIQ_API_KEY "<api-key-for-the-intended-webiq-profile>" --project src\WebIqScopes
+dotnet user-secrets set AZURE_CLIENT_CERTIFICATE_PASSWORD "<existing-pfx-password>" --project src\WebIqScopes
+```
+
+Set only the secrets you need: the API key for API-key search, and the PFX password
+for management or Entra search with an encrypted PFX. The other settings are not
+secrets. Put them in `appsettings.json` or set them the same way, for example
+`dotnet user-secrets set AZURE_TENANT_ID "<directory-tenant-id>" --project src\WebIqScopes`.
+Check the stored values with `dotnet user-secrets list --project src\WebIqScopes`, and
+remove one with `dotnet user-secrets remove <name> --project src\WebIqScopes`. User
+secrets are stored unencrypted in your user profile, outside the repository, so they
+are a development convenience, not a vault. A value typed on the command line can
+also stay in your shell history.
+
+### Alternative: environment variables
+
+```powershell
 $env:AZURE_TENANT_ID = "<directory-tenant-id>"
 $env:AZURE_CLIENT_ID = "<application-client-id>"
 $env:AZURE_CLIENT_CERTIFICATE_PATH = "<absolute-path-to-private-key.pfx>"
@@ -45,7 +86,10 @@ $env:AZURE_CLIENT_CERTIFICATE_PASSWORD = (
 )
 ```
 
-Omit the password variable for an unencrypted PFX. This .NET sample loads PKCS12/PFX
+### Certificate notes
+
+Omit the password for an unencrypted PFX; a blank password is treated as no password.
+This .NET sample loads PKCS12/PFX
 with an ephemeral key on Windows and Linux. macOS does not support ephemeral PFX keys,
 so there the key is imported into a temporary keychain that is removed when the
 certificate is disposed. The sample explicitly uses `ClientCertificateCredential`, requesting
@@ -57,18 +101,15 @@ For macOS/Linux, use `/` in command paths and `export NAME=value` for environmen
 variables. The application arguments are otherwise identical; preserve the double
 quotes inside ETags. Environment variables are a secret-delivery mechanism, not a vault.
 
-Optionally, any of these settings (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
-`AZURE_CLIENT_CERTIFICATE_PATH`, `AZURE_CLIENT_CERTIFICATE_PASSWORD`,
-`WEBIQ_BILLING_ACCOUNT_ID`, `WEBIQ_API_KEY`) can be stored once as
-[.NET user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets);
-an environment variable with the same name takes precedence. This is a .NET
-addition to the upstream sample. User secrets are stored unencrypted in your user
-profile, outside the repository, so they are a development convenience, not a vault:
+### Terminal output
 
-```powershell
-@{ WEBIQ_API_KEY = (Read-Host "Web IQ API key" -MaskInput) } | ConvertTo-Json |
-  dotnet user-secrets set --project src\WebIqScopes
-```
+In an interactive terminal, the sample uses [Spectre.Console](https://spectreconsole.net/):
+a spinner while requests run, a tree of customers and billing accounts for `discover`,
+a table of names, site counts, and update times for `list`, a panel with both site
+lists and the ETag for `get`, coloured write and `scopeApplied` status lines, and red
+errors. When output is redirected or captured, for example
+`$snapshot = dotnet run ... -- get ProductDocs | ConvertFrom-Json`, the sample prints
+the plain JSON and text described below, so scripts keep working.
 
 ## Scenario 1: create and manage scopes
 
@@ -132,12 +173,15 @@ identifiers rather than letting URL normalization change their meaning.
 ## Scenario 2: search with an API- or UI-authored scope
 
 If an authorized author created and published `ProductDocs` in the Scopes UI,
-skip the management steps. Use the same runtime request either way:
+skip the management steps. Use the same runtime request either way. With
+`WEBIQ_API_KEY` stored as a user secret (see above):
 
 ```powershell
-$env:WEBIQ_API_KEY = "<api-key-for-the-intended-webiq-profile>"
 dotnet run --project src\WebIqScopes -- search ProductDocs "Microsoft Entra app authentication"
 ```
+
+Or set it for the current session only with
+`$env:WEBIQ_API_KEY = "<api-key-for-the-intended-webiq-profile>"` before running.
 
 Search sends `POST https://api.microsoft.ai/v3/search/web` with `x-apikey` and:
 
