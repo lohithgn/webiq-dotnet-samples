@@ -58,21 +58,38 @@ dotnet build
 
 ### 1. Configure and check locally
 
-Supply settings through process environment variables or the normal ASP.NET Core configuration sources.
-`.env.example` lists the names; the app does **not** load `.env` files.
-Set the key from a local secret source, not a committed settings file, shell history, chat, or a browser form.
-Restart the app after changing settings.
+Settings are read from [`appsettings.json`](src/FoundryVoiceAgent/appsettings.json), then .NET user secrets, then environment variables; later sources win.
+The committed `appsettings.json` lists every key with its default, and leaves the key, the project endpoint and the optional overrides empty.
+Don't put real values in it. This replaces the upstream sample's `.env` file; the app doesn't load `.env` files.
+Blank values count as unset. Restart the app after changing settings.
 
-| Variable | Purpose |
-|---|---|
-| `FOUNDRY_PROJECT_ENDPOINT` | Foundry project URL, `https://<resource>.services.ai.azure.com/api/projects/<project>` |
-| `WEBIQ_API_KEY` | Required server-side Auto key |
-| `WEBIQ_ENDPOINT` | Optional; only `https://api.microsoft.ai/v3/auto` is accepted |
-| `AZURE_TENANT_ID` | Azure tenant selection when needed |
-| `FOUNDRY_VOICE_AGENT_NAME`, `FOUNDRY_VOICE_AGENT_VERSION` | Set both to override the local pin, or leave both unset |
-| `LOCAL_AGENT_VALIDATION_ENABLED` | `1` enables background validation; `0` forces per-session validation |
-| `PERF_LOG_ENABLED` | `0` (default) disables timing logs; `1` enables content-free timing |
-| `PORT` | Process environment only; default `8765` |
+| Key | Purpose | Default in `appsettings.json` |
+|---|---|---|
+| `FOUNDRY_PROJECT_ENDPOINT` | Foundry project URL, `https://<resource>.services.ai.azure.com/api/projects/<project>` | empty |
+| `WEBIQ_API_KEY` | Required server-side Auto key. **Sensitive**; use user secrets or an environment variable | empty |
+| `WEBIQ_ENDPOINT` | Only `https://api.microsoft.ai/v3/auto` is accepted | `https://api.microsoft.ai/v3/auto` |
+| `AZURE_TENANT_ID` | Azure tenant selection when needed | empty |
+| `FOUNDRY_VOICE_AGENT_NAME`, `FOUNDRY_VOICE_AGENT_VERSION` | Set both to override the local pin, or leave both empty | empty |
+| `LOCAL_AGENT_VALIDATION_ENABLED` | `1` enables background validation; `0` forces per-session validation | `1` |
+| `PERF_LOG_ENABLED` | `0` disables timing logs; `1` enables content-free timing | `0` |
+| `PORT` | Loopback port, 1024–65535 | `8765` |
+
+#### Local development: .NET user secrets
+
+Store the key, and your project endpoint, as [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) so they stay outside the repository.
+The app loads user secrets in every environment, including the `preflight` and `setup-agent` commands. Paste in your own values:
+
+```text
+dotnet user-secrets set WEBIQ_API_KEY "<your-web-iq-api-key>" --project src/FoundryVoiceAgent
+dotnet user-secrets set FOUNDRY_PROJECT_ENDPOINT "https://<resource>.services.ai.azure.com/api/projects/<project>" --project src/FoundryVoiceAgent
+```
+
+Add `AZURE_TENANT_ID` the same way when you need a specific tenant. Check what's set with `dotnet user-secrets list --project src/FoundryVoiceAgent`.
+
+#### Alternative: environment variables
+
+Environment variables override both files, for example `$env:WEBIQ_API_KEY = "<key>"` in PowerShell or `export WEBIQ_API_KEY="<key>"` in bash.
+Avoid leaving keys in shell history or scripts.
 
 ```text
 dotnet run --project src/FoundryVoiceAgent -- preflight
@@ -154,7 +171,7 @@ The [upstream APIM example](https://github.com/microsoft/webiq-samples/tree/main
 
 ## Cleanup
 
-End the session and stop the app with Ctrl+C. Local shutdown doesn't delete cloud resources. If you created an agent solely for the demo, remove it in the Foundry portal once you're finished. Remove any local pin or configured keys you no longer need.
+End the session and stop the app with Ctrl+C. Local shutdown doesn't delete cloud resources. If you created an agent solely for the demo, remove it in the Foundry portal once you're finished. Remove any local pin you no longer need, and clear stored keys with `dotnet user-secrets clear --project src/FoundryVoiceAgent`.
 
 ## Privacy and safety
 
@@ -169,12 +186,13 @@ The agent definition and realtime connection both disable conversation storage. 
 | Symptom | Check |
 |---|---|
 | Missing or rejected configuration | Check `/health` and run offline preflight. Copy the project endpoint from Foundry's Overview page. |
+| Blazor script returns 500 or is missing | Stop and rebuild the app, then restart it. The sample loads the static-assets manifest when running from a build, including in Production mode. |
 | Foundry rejects access | Check `az login`, tenant, project role, model availability and voice preview access. |
 | Agent version mismatch | Review the remote version before updating the local pin or creating a new version. |
 | Web IQ 401, 403 or 429 | Check the key, Auto entitlement, or quota respectively. The app doesn't retry searches automatically. |
 | No microphone or audio | Start with a browser click, allow microphone access and check the output device. Headphones can reduce accidental barge-in. |
 | No citations | Direct replies don't get live citations; interrupted or unverified playback doesn't trigger selection. |
-| Port in use | Set `PORT` and use the exact resulting loopback URL. |
+| Port in use | Set `PORT` in user secrets or the environment and use the exact resulting loopback URL. |
 
 ## Resources
 

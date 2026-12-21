@@ -4,6 +4,8 @@ using System.Text.Json;
 using Azure.Identity;
 using FoundryVoiceAgent;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.Configuration.Json;
 
 namespace FoundryVoiceAgent.Tests;
 
@@ -14,7 +16,7 @@ public sealed class ConfigAndWebIqTests
     private const string EmptyResults = """{"results":[]}""";
 
     [Fact]
-    public void FlatEnvironmentNamesOverrideAppsettingsAndDefaultsArePrivate()
+    public void EnvironmentOverridesAppsettingsAndBlankValuesUseDefaults()
     {
         var defaults = SampleSettings.Load(Configuration(), ".", expectAgent: false);
         Assert.False(defaults.PerformanceLogging);
@@ -23,25 +25,78 @@ public sealed class ConfigAndWebIqTests
 
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["FoundryVoiceAgent:ProjectEndpoint"] = ProjectEndpoint,
-            ["FoundryVoiceAgent:AgentName"] = "app-agent",
-            ["FoundryVoiceAgent:AgentVersion"] = "2",
-            ["FoundryVoiceAgent:WebIqApiKey"] = "appsettings-key",
-            ["FoundryVoiceAgent:PerformanceLogging"] = "true"
+            ["FOUNDRY_PROJECT_ENDPOINT"] = ProjectEndpoint,
+            ["FOUNDRY_VOICE_AGENT_NAME"] = "app-agent",
+            ["FOUNDRY_VOICE_AGENT_VERSION"] = "2",
+            ["WEBIQ_API_KEY"] = "",
+            ["WEBIQ_ENDPOINT"] = "",
+            ["AZURE_TENANT_ID"] = "",
+            ["PERF_LOG_ENABLED"] = "1",
+            ["LOCAL_AGENT_VALIDATION_ENABLED"] = "1"
         }).AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["WEBIQ_API_KEY"] = $" {ApiKey} ",
-            ["LOCAL_AGENT_VALIDATION_ENABLED"] = "0"
+            ["LOCAL_AGENT_VALIDATION_ENABLED"] = "0",
+            ["PERF_LOG_ENABLED"] = " "
         }).Build();
 
         var settings = SampleSettings.Load(config, ".");
         Assert.Equal(ProjectEndpoint, settings.ProjectEndpoint.AbsoluteUri);
         Assert.Equal("app-agent", settings.AgentName);
         Assert.Equal("2", settings.AgentVersion);
+        Assert.Null(settings.TenantId);
         Assert.Equal(ApiKey, settings.WebIqApiKey);
-        Assert.True(settings.PerformanceLogging);
+        Assert.False(settings.PerformanceLogging);
         Assert.False(settings.LocalAgentValidation);
         Assert.DoesNotContain(ApiKey, settings.ToString());
+    }
+
+    [Fact]
+    public void UserSecretsLoadAfterAppsettingsAndBeforeEnvironmentVariables()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var appsettings = Path.Combine(folder.FullName, "appsettings.json");
+            var secrets = Path.Combine(folder.FullName, "secrets.json");
+            File.WriteAllText(appsettings, """{"FOUNDRY_VOICE_AGENT_TEST_ORDER":"appsettings"}""");
+            File.WriteAllText(secrets, """{"FOUNDRY_VOICE_AGENT_TEST_ORDER":"secrets"}""");
+            var builder = new ConfigurationBuilder().AddJsonFile(appsettings)
+                .AddEnvironmentVariables("FOUNDRY_VOICE_AGENT_TEST_").AddEnvironmentVariables();
+            SampleSettings.AddUserSecrets(builder, secrets);
+            SampleSettings.AddUserSecrets(builder, null);
+
+            Assert.Equal(4, builder.Sources.Count);
+            Assert.Equal(secrets, Assert.IsType<JsonConfigurationSource>(builder.Sources[2]).FileProvider!
+                .GetFileInfo(((JsonConfigurationSource)builder.Sources[2]).Path!).PhysicalPath);
+            Assert.IsType<EnvironmentVariablesConfigurationSource>(builder.Sources[3]);
+            Assert.Equal("secrets", builder.Build()["FOUNDRY_VOICE_AGENT_TEST_ORDER"]);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(null, 8765)]
+    [InlineData(" ", 8765)]
+    [InlineData("9000", 9000)]
+    public void PortComesFromConfiguration(string? value, int expected) =>
+        Assert.Equal(expected, SampleSettings.ReadPort(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["PORT"] = value }).Build()));
+
+    [Theory]
+    [InlineData("80")]
+    [InlineData("70000")]
+    [InlineData("+9000")]
+    [InlineData("private")]
+    public void RejectsInvalidPortWithoutEchoingInput(string value)
+    {
+        var error = Assert.Throws<SampleException>(() => SampleSettings.ReadPort(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["PORT"] = value }).Build()));
+        Assert.Equal("configuration", error.Code);
+        Assert.DoesNotContain(value, error.Message);
     }
 
     [Theory]

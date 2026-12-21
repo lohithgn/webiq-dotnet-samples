@@ -8,14 +8,17 @@ using FoundryVoiceAgent.Components;
 
 bool cli = args.FirstOrDefault() is "preflight" or "setup-agent";
 var builder = WebApplication.CreateBuilder(cli ? [] : args);
+SampleSettings.AddUserSecrets(builder.Configuration, SampleSettings.SecretsPath());
 var root = SampleRoot(builder.Environment.ContentRootPath);
 if (cli)
     return await Commands.RunAsync(args, builder.Configuration, root);
 
-var listener = Environment.GetEnvironmentVariable("PORT") ?? "8765";
-if (!int.TryParse(listener, out int port) || port is < 1024 or > 65535)
+builder.WebHost.UseStaticWebAssets();
+int port;
+try { port = SampleSettings.ReadPort(builder.Configuration); }
+catch (SampleException ex)
 {
-    Console.Error.WriteLine("PORT must be an integer between 1024 and 65535.");
+    Console.Error.WriteLine(ex.Message);
     return 1;
 }
 builder.WebHost.UseUrls($"http://localhost:{port}");

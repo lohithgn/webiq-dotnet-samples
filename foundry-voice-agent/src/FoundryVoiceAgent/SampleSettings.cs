@@ -1,8 +1,13 @@
+using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Azure.Core;
 using Azure.Identity;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.Configuration.Json;
+using Microsoft.Extensions.Configuration.UserSecrets;
 
 namespace FoundryVoiceAgent;
 
@@ -38,28 +43,63 @@ public sealed class SampleSettings
     public bool LocalAgentValidation { get; }
     public string Root { get; }
 
+    public const int DefaultPort = 8765;
+
+    // WebApplication.CreateBuilder loads user secrets only in Development. Add them in every environment,
+    // after appsettings.json and before environment variables, so the CLI commands and builds see them too.
+    public static void AddUserSecrets(IConfigurationBuilder builder, string? secretsPath)
+    {
+        if (secretsPath is null)
+            return;
+        var sources = builder.Sources;
+        var index = 0;
+        while (index < sources.Count && sources[index] is not EnvironmentVariablesConfigurationSource { Prefix: null or "" })
+            index++;
+        var secrets = new JsonConfigurationSource { Path = secretsPath, Optional = true, ReloadOnChange = false };
+        secrets.ResolveFileProvider();
+        sources.Insert(index, secrets);
+    }
+
+    public static string? SecretsPath()
+    {
+        if (typeof(SampleSettings).Assembly.GetCustomAttribute<UserSecretsIdAttribute>()?.UserSecretsId is not { } id)
+            return null;
+        try { return PathHelper.GetSecretsPathFromSecretsId(id); }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    public static int ReadPort(IConfiguration config)
+    {
+        var value = Nonempty(config["PORT"]);
+        if (value is null)
+            return DefaultPort;
+        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is >= 1024 and <= 65535
+            ? port
+            : throw Invalid("PORT must be an integer between 1024 and 65535.");
+    }
+
     public static SampleSettings Load(IConfiguration config, string root, bool expectAgent = true)
     {
-        string? Value(string variable, string setting) => config[variable] ?? config[$"FoundryVoiceAgent:{setting}"];
+        string? Value(string variable) => Nonempty(config[variable]);
 
-        var endpoint = Value("FOUNDRY_PROJECT_ENDPOINT", "ProjectEndpoint")?.Trim().TrimEnd('/');
+        var endpoint = Value("FOUNDRY_PROJECT_ENDPOINT")?.TrimEnd('/');
         if (endpoint is null || !ProjectEndpointPattern.IsMatch(endpoint))
         {
             throw Invalid("FOUNDRY_PROJECT_ENDPOINT must look like https://<resource>.services.ai.azure.com/api/projects/<project>.");
         }
 
-        var tenantId = Nonempty(Value("AZURE_TENANT_ID", "TenantId"));
+        var tenantId = Value("AZURE_TENANT_ID");
         if (tenantId is not null && (tenantId.Length != 36 || !Guid.TryParseExact(tenantId, "D", out _)))
             throw Invalid("AZURE_TENANT_ID must be empty or a directory (tenant) GUID.");
 
-        var webIqEndpoint = Value("WEBIQ_ENDPOINT", "WebIqEndpoint");
+        var webIqEndpoint = Value("WEBIQ_ENDPOINT");
         if (!string.IsNullOrEmpty(webIqEndpoint) && webIqEndpoint != DefaultWebIqEndpoint)
             throw Invalid($"WEBIQ_ENDPOINT must be {DefaultWebIqEndpoint} for this adapter.");
 
-        var performanceLogging = ReadFlag(config, "PERF_LOG_ENABLED", "PerformanceLogging", false);
-        var localAgentValidation = ReadFlag(config, "LOCAL_AGENT_VALIDATION_ENABLED", "LocalAgentValidation", true);
-        var name = Nonempty(Value("FOUNDRY_VOICE_AGENT_NAME", "AgentName"));
-        var version = Nonempty(Value("FOUNDRY_VOICE_AGENT_VERSION", "AgentVersion"));
+        var performanceLogging = ReadFlag(config, "PERF_LOG_ENABLED", false);
+        var localAgentValidation = ReadFlag(config, "LOCAL_AGENT_VALIDATION_ENABLED", true);
+        var name = Value("FOUNDRY_VOICE_AGENT_NAME");
+        var version = Value("FOUNDRY_VOICE_AGENT_VERSION");
         if ((name is null) != (version is null))
             throw Invalid("Set FOUNDRY_VOICE_AGENT_NAME and FOUNDRY_VOICE_AGENT_VERSION together.");
 
@@ -80,7 +120,7 @@ public sealed class SampleSettings
 
         return new SampleSettings(
             new Uri(endpoint), tenantId, name, version,
-            Nonempty(Value("WEBIQ_API_KEY", "WebIqApiKey")) ?? string.Empty,
+            Value("WEBIQ_API_KEY") ?? string.Empty,
             performanceLogging, localAgentValidation, root);
     }
 
@@ -90,27 +130,14 @@ public sealed class SampleSettings
         ProcessTimeout = TimeSpan.FromSeconds(15)
     });
 
-    private static bool ReadFlag(IConfiguration config, string variable, string setting, bool fallback)
-    {
-        if (config[variable] is string value)
-        {
-            return value switch
-            {
-                "0" => false,
-                "1" => true,
-                _ => throw Invalid($"{variable} must be 0 or 1.")
-            };
-        }
-
-        return config[$"FoundryVoiceAgent:{setting}"] switch
+    private static bool ReadFlag(IConfiguration config, string variable, bool fallback) =>
+        Nonempty(config[variable]) switch
         {
             null => fallback,
             "0" => false,
             "1" => true,
-            string text when bool.TryParse(text, out var enabled) => enabled,
             _ => throw Invalid($"{variable} must be 0 or 1.")
         };
-    }
 
     private static AgentPin? ReadPin(string root)
     {
