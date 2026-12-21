@@ -4,6 +4,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Spectre.Console.Testing;
 using WebIqScopes;
 using Xunit;
 
@@ -432,5 +433,61 @@ public sealed class ContractTests
             new ScopesClient(http, credential).DiscoverAsync());
         Assert.DoesNotContain("PRIVATE", error.Message);
         Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public void SettingsLayerAppSettingsThenUserSecretsThenEnvironment()
+    {
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string settings = Path.Combine(directory, "appsettings.json");
+            string secrets = Path.Combine(directory, "secrets.json");
+            File.WriteAllText(settings, """{"WEBIQ_API_KEY":"","AZURE_TENANT_ID":"from-settings","AZURE_CLIENT_ID":"from-settings"}""");
+            File.WriteAllText(secrets, """{"WEBIQ_API_KEY":"from-secrets","AZURE_CLIENT_ID":"from-secrets"}""");
+            var config = Settings.Build(settings, secrets, [new("AZURE_CLIENT_ID", "from-environment")]);
+            Assert.Equal("from-settings", config["AZURE_TENANT_ID"]);
+            Assert.Equal("from-secrets", config["WEBIQ_API_KEY"]);
+            Assert.Equal("from-environment", config["AZURE_CLIENT_ID"]);
+            Assert.Equal("", Settings.Build(settings, secrets, [new("WEBIQ_API_KEY", "")])["WEBIQ_API_KEY"]);
+
+            File.WriteAllText(secrets, "{ not json");
+            Assert.Throws<SampleException>(() => Settings.Build(settings, secrets, []));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task InteractiveConsoleRendersScopeWithoutChangingPlainOutput()
+    {
+        using var handler = new Handler(_ => Response(200, JsonSerializer.Serialize(Sites), Etag));
+        using var http = new HttpClient(handler);
+        using var output = new StringWriter();
+        var console = new TestConsole().Width(200);
+        string? Environment(string key) => key == "WEBIQ_BILLING_ACCOUNT_ID" ? Account : null;
+        Assert.Equal(0, await Cli.RunAsync(["get", "ProductDocs"], output, TextWriter.Null, Environment, http,
+            () => Task.FromResult("token"), console));
+        Assert.Empty(output.ToString());
+        Assert.Contains("ProductDocs", console.Output);
+        Assert.Contains("example.com/docs/archive", console.Output);
+        Assert.Contains(Etag, console.Output);
+    }
+
+    [Fact]
+    public async Task InteractiveSearchReportsUnknownScopeApplicationWithoutContent()
+    {
+        using var handler = new Handler(_ => Response(200, """{"webResults":[{"url":"https://PRIVATE"}]}"""));
+        using var http = new HttpClient(handler);
+        var console = new TestConsole().Width(200);
+        var errors = new TestConsole();
+        Assert.Equal(0, await Cli.RunAsync(["search", "ProductDocs", "PRIVATE-QUERY"], TextWriter.Null, TextWriter.Null,
+            key => key == "WEBIQ_API_KEY" ? "key" : null, http, console: console, errorConsole: errors));
+        Assert.Contains("1 web results", console.Output);
+        Assert.Contains("scopeApplied: unknown", console.Output);
+        Assert.DoesNotContain("PRIVATE", console.Output);
+        Assert.Empty(errors.Output);
     }
 }
