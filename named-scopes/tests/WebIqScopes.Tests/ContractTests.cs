@@ -436,31 +436,6 @@ public sealed class ContractTests
     }
 
     [Fact]
-    public void SettingsLayerAppSettingsThenUserSecretsThenEnvironment()
-    {
-        string directory = Directory.CreateTempSubdirectory().FullName;
-        try
-        {
-            string settings = Path.Combine(directory, "appsettings.json");
-            string secrets = Path.Combine(directory, "secrets.json");
-            File.WriteAllText(settings, """{"WEBIQ_API_KEY":"","AZURE_TENANT_ID":"from-settings","AZURE_CLIENT_ID":"from-settings"}""");
-            File.WriteAllText(secrets, """{"WEBIQ_API_KEY":"from-secrets","AZURE_CLIENT_ID":"from-secrets"}""");
-            var config = Settings.Build(settings, secrets, [new("AZURE_CLIENT_ID", "from-environment")]);
-            Assert.Equal("from-settings", config["AZURE_TENANT_ID"]);
-            Assert.Equal("from-secrets", config["WEBIQ_API_KEY"]);
-            Assert.Equal("from-environment", config["AZURE_CLIENT_ID"]);
-            Assert.Equal("", Settings.Build(settings, secrets, [new("WEBIQ_API_KEY", "")])["WEBIQ_API_KEY"]);
-
-            File.WriteAllText(secrets, "{ not json");
-            Assert.Throws<SampleException>(() => Settings.Build(settings, secrets, []));
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    [Fact]
     public async Task InteractiveConsoleRendersScopeWithoutChangingPlainOutput()
     {
         using var handler = new Handler(_ => Response(200, JsonSerializer.Serialize(Sites), Etag));

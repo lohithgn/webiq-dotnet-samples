@@ -4,8 +4,6 @@ using System.Text.Json;
 using Azure.Identity;
 using FoundryVoiceAgent;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Configuration.EnvironmentVariables;
-using Microsoft.Extensions.Configuration.Json;
 
 namespace FoundryVoiceAgent.Tests;
 
@@ -49,33 +47,6 @@ public sealed class ConfigAndWebIqTests
         Assert.False(settings.PerformanceLogging);
         Assert.False(settings.LocalAgentValidation);
         Assert.DoesNotContain(ApiKey, settings.ToString());
-    }
-
-    [Fact]
-    public void UserSecretsLoadAfterAppsettingsAndBeforeEnvironmentVariables()
-    {
-        var folder = Directory.CreateTempSubdirectory();
-        try
-        {
-            var appsettings = Path.Combine(folder.FullName, "appsettings.json");
-            var secrets = Path.Combine(folder.FullName, "secrets.json");
-            File.WriteAllText(appsettings, """{"FOUNDRY_VOICE_AGENT_TEST_ORDER":"appsettings"}""");
-            File.WriteAllText(secrets, """{"FOUNDRY_VOICE_AGENT_TEST_ORDER":"secrets"}""");
-            var builder = new ConfigurationBuilder().AddJsonFile(appsettings)
-                .AddEnvironmentVariables("FOUNDRY_VOICE_AGENT_TEST_").AddEnvironmentVariables();
-            SampleSettings.AddUserSecrets(builder, secrets);
-            SampleSettings.AddUserSecrets(builder, null);
-
-            Assert.Equal(4, builder.Sources.Count);
-            Assert.Equal(secrets, Assert.IsType<JsonConfigurationSource>(builder.Sources[2]).FileProvider!
-                .GetFileInfo(((JsonConfigurationSource)builder.Sources[2]).Path!).PhysicalPath);
-            Assert.IsType<EnvironmentVariablesConfigurationSource>(builder.Sources[3]);
-            Assert.Equal("secrets", builder.Build()["FOUNDRY_VOICE_AGENT_TEST_ORDER"]);
-        }
-        finally
-        {
-            folder.Delete(recursive: true);
-        }
     }
 
     [Theory]

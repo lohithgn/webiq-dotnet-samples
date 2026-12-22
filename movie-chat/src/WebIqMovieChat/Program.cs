@@ -3,7 +3,6 @@ using WebIqMovieChat.Components;
 
 // Load appsettings.json from the output folder even when the app starts from another working directory.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
-builder.WebHost.UseStaticWebAssets();
 builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddSingleton(TimeProvider.System);
