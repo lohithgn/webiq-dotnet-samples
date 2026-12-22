@@ -108,9 +108,9 @@ h2 { font-size: 1.11rem; font-weight: 650; letter-spacing: -.02em; }
 .message p.fineprint { font-size: .76rem; }
 .reference-links { margin-top: .55rem; }
 .reference-links a { font-size: .75rem; border: 1px solid var(--line); border-radius: 2rem; padding: .14rem .55rem; }
-.composer { display: flex; gap: .55rem; margin: 0 clamp(1rem, 2.25vw, 1.75rem); }
+.composer { position: sticky; bottom: 0; z-index: 1; display: flex; gap: .55rem; padding: .65rem clamp(1rem, 2.25vw, 1.75rem); background: var(--card); border-top: 1px solid var(--line); }
 .composer input { flex: 1; min-width: 0; background: var(--quiet); color: var(--text); border: 1px solid var(--line); border-radius: .65rem; padding: .67rem .8rem; font-size: .9rem; }
-.composer-note { margin: .65rem clamp(1rem, 2.25vw, 1.75rem) 1.35rem; }
+.composer-note { margin: 0 clamp(1rem, 2.25vw, 1.75rem) .75rem; }
 .tools, .sources { padding: 1.15rem 1.3rem; }
 .tools { border-bottom: 1px solid var(--line); }
 .section-heading + p, .tools p + p { margin-top: .4rem; }
@@ -131,6 +131,49 @@ footer { padding: 1.5rem 0; }
 @media (max-width: 720px) {
     .masthead { min-height: 71px; }
     .workbench { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Large viewports: fit the page to the window. The transcript and evidence panel scroll inside
+   their cards, and the composer stays at the bottom of the conversation card. */
+@media (min-width: 900px) and (min-height: 600px) {
+    .shell { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+    .masthead { flex: none; min-height: 60px; }
+    .brand-icon { width: 2.1rem; height: 2.1rem; font-size: 1.2rem; border-radius: .55rem; }
+    h1 { font-size: 1.35rem; }
+    main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .intro { flex: none; max-width: none; padding: .7rem 0; font-size: .9rem; line-height: 1.5; }
+    .notice { flex: none; }
+    .workbench { flex: 1; min-height: 0; align-items: stretch; gap: 1.1rem; }
+    .conversation, .evidence { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+
+    .stage {
+        flex: none; justify-items: start; text-align: start; column-gap: 1rem; row-gap: .45rem;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas: "orb caption state" "orb controls controls" "orb fineprint fineprint";
+        padding: .85rem clamp(1rem, 2.25vw, 1.75rem);
+    }
+    .stage > .state { grid-area: state; }
+    .stage > .orb { grid-area: orb; align-self: center; width: 4.25rem; height: 4.25rem; gap: .2rem; }
+    .orb i { width: .16rem; }
+    .orb i:nth-child(2n) { height: .9rem; }
+    .orb i:nth-child(3n) { height: 1.3rem; }
+    .orb i:nth-child(5) { height: 1.65rem; }
+    .stage > .caption { grid-area: caption; align-self: center; }
+    .stage > .controls { grid-area: controls; justify-content: start; min-height: 0; }
+    .stage > .fineprint { grid-area: fineprint; }
+
+    .suggestions { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .85rem; padding: .7rem clamp(1rem, 2.25vw, 1.75rem); }
+    .chips { margin-top: 0; }
+    .chips button { padding: .35rem .7rem; }
+    .transcript-section { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: .7rem; padding-bottom: 0; }
+    .transcript-title { flex: none; }
+    .transcript { flex: 1; min-height: 0; max-height: none; margin: .5rem 0; }
+    .composer, .composer-note { flex: none; }
+
+    .tools { flex: 0 1 auto; max-height: 45%; overflow-y: auto; }
+    .sources { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+    .source-empty { margin: .6rem 0; padding: .85rem; }
+    footer { flex: none; padding: .55rem 0; }
 }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; }
