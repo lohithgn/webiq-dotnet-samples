@@ -8,12 +8,10 @@ using FoundryVoiceAgent.Components;
 
 bool cli = args.FirstOrDefault() is "preflight" or "setup-agent";
 var builder = WebApplication.CreateBuilder(cli ? [] : args);
-SampleSettings.AddUserSecrets(builder.Configuration, SampleSettings.SecretsPath());
 var root = SampleRoot(builder.Environment.ContentRootPath);
 if (cli)
     return await Commands.RunAsync(args, builder.Configuration, root);
 
-builder.WebHost.UseStaticWebAssets();
 int port;
 try { port = SampleSettings.ReadPort(builder.Configuration); }
 catch (SampleException ex)

@@ -1,13 +1,9 @@
 using System.Globalization;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Azure.Core;
 using Azure.Identity;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Configuration.EnvironmentVariables;
-using Microsoft.Extensions.Configuration.Json;
-using Microsoft.Extensions.Configuration.UserSecrets;
 
 namespace FoundryVoiceAgent;
 
@@ -44,29 +40,6 @@ public sealed class SampleSettings
     public string Root { get; }
 
     public const int DefaultPort = 8765;
-
-    // WebApplication.CreateBuilder loads user secrets only in Development. Add them in every environment,
-    // after appsettings.json and before environment variables, so the CLI commands and builds see them too.
-    public static void AddUserSecrets(IConfigurationBuilder builder, string? secretsPath)
-    {
-        if (secretsPath is null)
-            return;
-        var sources = builder.Sources;
-        var index = 0;
-        while (index < sources.Count && sources[index] is not EnvironmentVariablesConfigurationSource { Prefix: null or "" })
-            index++;
-        var secrets = new JsonConfigurationSource { Path = secretsPath, Optional = true, ReloadOnChange = false };
-        secrets.ResolveFileProvider();
-        sources.Insert(index, secrets);
-    }
-
-    public static string? SecretsPath()
-    {
-        if (typeof(SampleSettings).Assembly.GetCustomAttribute<UserSecretsIdAttribute>()?.UserSecretsId is not { } id)
-            return null;
-        try { return PathHelper.GetSecretsPathFromSecretsId(id); }
-        catch (InvalidOperationException) { return null; }
-    }
 
     public static int ReadPort(IConfiguration config)
     {

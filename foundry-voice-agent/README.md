@@ -58,7 +58,7 @@ dotnet build
 
 ### 1. Configure and check locally
 
-Settings are read from [`appsettings.json`](src/FoundryVoiceAgent/appsettings.json), then .NET user secrets, then environment variables; later sources win.
+Settings are read from [`appsettings.json`](src/FoundryVoiceAgent/appsettings.json), then .NET user secrets (Development only), then environment variables; later sources win.
 The committed `appsettings.json` lists every key with its default, and leaves the key, the project endpoint and the optional overrides empty.
 Don't put real values in it. This replaces the upstream sample's `.env` file; the app doesn't load `.env` files.
 Blank values count as unset. Restart the app after changing settings.
@@ -77,7 +77,7 @@ Blank values count as unset. Restart the app after changing settings.
 #### Local development: .NET user secrets
 
 Store the key, and your project endpoint, as [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) so they stay outside the repository.
-The app loads user secrets in every environment, including the `preflight` and `setup-agent` commands. Paste in your own values:
+As in any ASP.NET Core app, user secrets load only in the Development environment. `dotnet run` selects it through [`launchSettings.json`](src/FoundryVoiceAgent/Properties/launchSettings.json), including for the `preflight` and `setup-agent` commands. Paste in your own values:
 
 ```text
 dotnet user-secrets set WEBIQ_API_KEY "<your-web-iq-api-key>" --project src/FoundryVoiceAgent
@@ -186,7 +186,7 @@ The agent definition and realtime connection both disable conversation storage. 
 | Symptom | Check |
 |---|---|
 | Missing or rejected configuration | Check `/health` and run offline preflight. Copy the project endpoint from Foundry's Overview page. |
-| Blazor script returns 500 or is missing | Stop and rebuild the app, then restart it. The sample loads the static-assets manifest when running from a build, including in Production mode. |
+| Missing user secrets, or Blazor script returns 404 or 500 | Start the app with `dotnet run` (without `--no-launch-profile`) so it runs in Development, which loads user secrets and the static-assets manifest. Elsewhere, use environment variables. |
 | Foundry rejects access | Check `az login`, tenant, project role, model availability and voice preview access. |
 | Agent version mismatch | Review the remote version before updating the local pin or creating a new version. |
 | Web IQ 401, 403 or 429 | Check the key, Auto entitlement, or quota respectively. The app doesn't retry searches automatically. |
