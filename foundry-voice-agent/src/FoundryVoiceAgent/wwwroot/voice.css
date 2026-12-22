@@ -134,8 +134,9 @@ footer { padding: 1.5rem 0; }
 }
 
 /* Large viewports: fit the page to the window. The transcript and evidence panel scroll inside
-   their cards, and the composer stays at the bottom of the conversation card. */
-@media (min-width: 900px) and (min-height: 600px) {
+   their cards, and the composer stays at the bottom of the conversation card. Em thresholds (900x600 at the
+   default 16px text size) keep the flowing layout when the browser text size is enlarged. */
+@media (min-width: 56.25em) and (min-height: 37.5em) {
     .shell { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
     .masthead { flex: none; min-height: 60px; }
     .brand-icon { width: 2.1rem; height: 2.1rem; font-size: 1.2rem; border-radius: .55rem; }
