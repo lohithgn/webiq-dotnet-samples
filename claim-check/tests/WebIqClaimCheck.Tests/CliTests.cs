@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Spectre.Console.Testing;
 
 namespace WebIqClaimCheck.Tests;
@@ -5,6 +6,9 @@ namespace WebIqClaimCheck.Tests;
 public sealed class CliTests
 {
     internal static TestConsole Console() => new TestConsole().Width(240);
+
+    private static IConfiguration ApiKey(string? key) => new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?> { [Settings.ApiKeyName] = key }).Build();
 
     [Theory]
     [InlineData("--help", false, null, 0, "--mode")]
@@ -17,7 +21,7 @@ public sealed class CliTests
         using var service = new FakeService();
         using var output = Console();
         using var error = Console();
-        var result = await ClaimCheckCli.RunAsync([arg], output, error, interactive, () => key, service.Client);
+        var result = await ClaimCheckCli.RunAsync([arg], output, error, interactive, ApiKey(key), service.Client);
         Assert.Equal(code, result);
         Assert.Contains(message, code == 0 ? output.Output : error.Output);
         Assert.Empty(service.Calls);
@@ -32,7 +36,7 @@ public sealed class CliTests
         using var output = Console().Interactive();
         output.Input.PushTextWithEnter("Synthetic claim");
         using var error = Console();
-        var code = await ClaimCheckCli.RunAsync([], output, error, true, () => "test-key", service.Client);
+        var code = await ClaimCheckCli.RunAsync([], output, error, true, ApiKey("test-key"), service.Client);
         Assert.Equal(0, code);
         Assert.Contains("Paste one claim (1-1,000 characters):", output.Output);
         Assert.Contains("Title https://example.com/synthetic-source", output.Output);
@@ -50,7 +54,7 @@ public sealed class CliTests
         output.Input.PushTextWithEnter(new string('x', 1001));
         output.Input.PushTextWithEnter("Short claim");
         using var error = Console();
-        var code = await ClaimCheckCli.RunAsync([], output, error, true, () => "test-key", service.Client);
+        var code = await ClaimCheckCli.RunAsync([], output, error, true, ApiKey("test-key"), service.Client);
         Assert.Equal(0, code);
         Assert.Contains("between 1 and 1,000 characters", output.Output);
         Assert.Equal("Short claim", Assert.Single(service.Calls).Body.GetProperty("query").GetString());
@@ -65,7 +69,7 @@ public sealed class CliTests
         using var output = Console().Interactive();
         output.Input.PushTextWithEnter("claim");
         using var error = Console();
-        var code = await ClaimCheckCli.RunAsync([], output, error, true, () => "test-key", service.Client, cancellation.Token);
+        var code = await ClaimCheckCli.RunAsync([], output, error, true, ApiKey("test-key"), service.Client, cancellation.Token);
         Assert.Equal(130, code);
         Assert.Contains("Cancelled.", error.Output);
         Assert.Empty(service.Calls);

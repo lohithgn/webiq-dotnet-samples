@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Spectre.Console.Testing;
 
 namespace WebIqVendorQuestionnaire.Tests;
@@ -89,10 +90,10 @@ public sealed class CliConfigTests
     [InlineData("-h", 0)]
     [InlineData("--unknown", 2)]
     [InlineData("--vendor", 2)]
-    public async Task HelpAndInvalidOptionsDoNotCheckTheKeyOrOpenHttp(string option, int expected)
+    public async Task HelpAndInvalidOptionsDoNotRequireTheKeyOrOpenHttp(string option, int expected)
     {
         var (output, error) = (Terminal(), Terminal());
-        Assert.Equal(expected, await Cli.RunAsync([option], false, () => throw new InvalidOperationException(),
+        Assert.Equal(expected, await Cli.RunAsync([option], false, ApiKey(null),
             output, error, NoHttp));
         Assert.Contains(expected == 0 ? "--live-crawl" : "Error:", (expected == 0 ? output : error).Output);
     }
@@ -104,7 +105,7 @@ public sealed class CliConfigTests
     public async Task RefusesRedirectedOutputAndMissingKeysBeforeAnyCall(bool interactive, string? key, string reason)
     {
         var (output, error) = (Terminal(), Terminal());
-        Assert.Equal(1, await Cli.RunAsync([], interactive, () => key, output, error, NoHttp));
+        Assert.Equal(1, await Cli.RunAsync([], interactive, ApiKey(key), output, error, NoHttp));
         Assert.Contains(reason, error.Output);
         Assert.Equal("", output.Output);
     }
@@ -114,7 +115,7 @@ public sealed class CliConfigTests
     {
         var calls = 0;
         var (output, error) = (Terminal(), Terminal());
-        int exitCode = await Cli.RunAsync(["--vendor=" + VendorFile, "--questions", QuestionsFile], true, () => "k",
+        int exitCode = await Cli.RunAsync(["--vendor=" + VendorFile, "--questions", QuestionsFile], true, ApiKey("k"),
             output, error, () => new HttpClient(new FakeHttp((_, _) =>
             {
                 Interlocked.Increment(ref calls);
@@ -134,7 +135,7 @@ public sealed class CliConfigTests
     public async Task CliReportsCancellationWithoutSendingRequests()
     {
         var (output, error) = (Terminal(), Terminal());
-        Assert.Equal(130, await Cli.RunAsync(["--vendor", VendorFile, "--questions", QuestionsFile], true, () => "k",
+        Assert.Equal(130, await Cli.RunAsync(["--vendor", VendorFile, "--questions", QuestionsFile], true, ApiKey("k"),
             output, error, () => new HttpClient(new FakeHttp((_, _) => throw new InvalidOperationException())),
             new CancellationToken(canceled: true)));
         Assert.Contains("Cancelled.", error.Output);
@@ -142,6 +143,9 @@ public sealed class CliConfigTests
     }
 
     internal static TestConsole Terminal() => new TestConsole().Width(1000);
+
+    private static IConfiguration ApiKey(string? key) => new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?> { [Settings.ApiKeyName] = key }).Build();
 
     private static HttpClient NoHttp() => throw new InvalidOperationException("This input must not create an HTTP client.");
 

@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Extensions.Configuration;
 using Spectre.Console;
 using WebIqClaimCheck;
 
@@ -17,6 +18,15 @@ var output = AnsiConsole.Create(new AnsiConsoleSettings
     Interactive = Console.IsInputRedirected || Console.IsOutputRedirected ? InteractionSupport.No : InteractionSupport.Yes
 });
 using var http = AutoClient.CreateHttpClient();
+IConfiguration config;
+try
+{
+    config = Settings.Build();
+}
+catch (ArgumentException ex)
+{
+    errors.MarkupLineInterpolated($"[red]Error:[/] {ex.Message}");
+    return 1;
+}
 return await ClaimCheckCli.RunAsync(
-    args, output, errors, !Console.IsOutputRedirected,
-    () => Settings.Build()[Settings.ApiKeyName], new AutoClient(http), cancellation.Token);
+    args, output, errors, !Console.IsOutputRedirected, config, new AutoClient(http), cancellation.Token);

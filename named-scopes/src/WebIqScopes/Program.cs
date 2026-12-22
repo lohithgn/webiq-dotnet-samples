@@ -15,7 +15,18 @@ IAnsiConsole? console = Console.IsOutputRedirected ? null : AnsiConsole.Create(n
 IAnsiConsole? errorConsole = Console.IsErrorRedirected ? null
     : AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
 
-// Settings load lazily so --help works even when appsettings.json or user secrets are malformed.
-IConfiguration? settings = null;
-return await Cli.RunAsync(args, Console.Out, Console.Error, name => (settings ??= Settings.Build())[name],
+IConfiguration settings;
+try
+{
+    settings = Settings.Build();
+}
+catch (SampleException ex)
+{
+    if (errorConsole is not null)
+        RichOutput.Error(errorConsole, ex.Message);
+    else
+        Console.Error.WriteLine("Error: " + ex.Message);
+    return 1;
+}
+return await Cli.RunAsync(args, Console.Out, Console.Error, settings,
     console: console, errorConsole: errorConsole);

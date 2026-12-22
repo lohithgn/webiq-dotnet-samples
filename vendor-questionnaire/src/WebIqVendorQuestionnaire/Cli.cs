@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+using Microsoft.Extensions.Configuration;
 using Spectre.Console;
 
 namespace WebIqVendorQuestionnaire;
@@ -19,7 +20,7 @@ internal static class Cli
         """;
     private static readonly string[] OptionNames = ["--help", "--vendor", "--questions", "--live-crawl"];
 
-    internal static async Task<int> RunAsync(string[] args, bool isInteractive, Func<string?> getApiKey,
+    internal static async Task<int> RunAsync(string[] args, bool isInteractive, IConfiguration config,
         IAnsiConsole output, IAnsiConsole error, Func<HttpClient> createHttpClient, CancellationToken cancellationToken = default)
     {
         try
@@ -46,7 +47,7 @@ internal static class Cli
             if (!isInteractive)
                 throw new ArgumentException("Run in an interactive terminal. Redirecting or piping the output is " +
                     "disabled; this sample does not save results.");
-            var apiKey = getApiKey();
+            var apiKey = config[Settings.ApiKeyName];
             if (string.IsNullOrWhiteSpace(apiKey))
                 throw new ArgumentException("Set WEBIQ_API_KEY to a Web IQ API key with Browse access, as a .NET user secret, an environment variable, or in appsettings.json.");
             var vendor = Config.LoadVendor(options.VendorPath);
@@ -93,7 +94,7 @@ internal static class Cli
                 work(message => context.Status(Markup.Escape(message))));
     }
 
-    private static void WriteError(IAnsiConsole console, string message)
+    internal static void WriteError(IAnsiConsole console, string message)
     {
         var line = new Paragraph();
         line.Append("Error: ", new Style(Color.Red, decoration: Decoration.Bold));
