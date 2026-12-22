@@ -28,7 +28,7 @@ try
 {
     config = Settings.Build();
 }
-catch (Exception error) when (error is ArgumentException or IOException)
+catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
 {
     BriefingConsole.Error(errors, error.Message);
     return 1;
