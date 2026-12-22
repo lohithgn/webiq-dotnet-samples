@@ -6,6 +6,19 @@ using Azure.Identity;
 using Microsoft.Extensions.Configuration;
 using Spectre.Console;
 
+Console.OutputEncoding = Encoding.UTF8;
+var errors = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
+IConfiguration config;
+try
+{
+    config = Settings.Build();
+}
+catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
+{
+    BriefingConsole.Error(errors, error.Message);
+    return 1;
+}
+
 if (args.Length == 1 && args[0] is "--help" or "-h")
 {
     Console.WriteLine("""
@@ -21,18 +34,6 @@ if (args.Length == 1 && args[0] is "--help" or "-h")
     return 0;
 }
 
-Console.OutputEncoding = Encoding.UTF8;
-var errors = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
-IConfiguration config;
-try
-{
-    config = Settings.Build();
-}
-catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
-{
-    BriefingConsole.Error(errors, error.Message);
-    return 1;
-}
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
