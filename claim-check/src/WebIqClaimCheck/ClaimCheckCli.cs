@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Spectre.Console;
 
 namespace WebIqClaimCheck;
@@ -8,7 +9,7 @@ internal static class ClaimCheckCli
 
     public static async Task<int> RunAsync(
         string[] args, IAnsiConsole output, IAnsiConsole error, bool interactive,
-        Func<string?> getApiKey, AutoClient client, CancellationToken cancellationToken = default)
+        IConfiguration config, AutoClient client, CancellationToken cancellationToken = default)
     {
         string? claim = null;
         var mode = "lite";
@@ -76,7 +77,7 @@ internal static class ClaimCheckCli
         {
             if (!interactive)
                 throw new ArgumentException("Run in an interactive terminal. Redirecting or piping retrieved evidence is disabled; this sample does not save results.");
-            var apiKey = getApiKey();
+            var apiKey = config[Settings.ApiKeyName];
             if (PythonCompat.IsBlank(apiKey))
                 throw new ArgumentException(AutoClient.MissingKey);
             if (claim is null)

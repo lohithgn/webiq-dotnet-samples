@@ -6,6 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Azure.Core;
 using Azure.Identity;
+using Microsoft.Extensions.Configuration;
 using Spectre.Console;
 
 namespace WebIqScopes;
@@ -26,19 +27,18 @@ public static class Cli
         Search defaults to WEBIQ_API_KEY; --app-id is valid only for Entra search.
         """;
 
-    public static string Required(Func<string, string?> environment, string name)
+    public static string Required(IConfiguration config, string name)
     {
-        string? value = environment(name);
+        string? value = config[name];
         if (string.IsNullOrWhiteSpace(value) || value.StartsWith('<'))
             throw new SampleException($"Set {name} to a non-placeholder value (appsettings.json, .NET user secret, or environment variable) before running.");
         return value;
     }
 
     public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter errors,
-        Func<string, string?>? environment = null, HttpClient? http = null,
+        IConfiguration config, HttpClient? http = null,
         Func<Task<string>>? acquireToken = null, IAnsiConsole? console = null, IAnsiConsole? errorConsole = null)
     {
-        environment ??= Environment.GetEnvironmentVariable;
         Task<T> Busy<T>(string status, Func<Task<T>> work) =>
             console?.Profile.Capabilities.Interactive is true
                 ? console.Status().StartAsync(status, _ => work())
@@ -111,11 +111,11 @@ public static class Cli
             if (command == "search" && (auth is not ("api-key" or "entra") ||
                 string.IsNullOrWhiteSpace(positional[1]) || (appId is not null && (auth == "api-key" || string.IsNullOrWhiteSpace(appId)))))
                 throw new SampleException("Check the query, --auth, and Entra-only --app-id.");
-            string? account = command is "discover" or "search" ? null : Required(environment, "WEBIQ_BILLING_ACCOUNT_ID");
+            string? account = command is "discover" or "search" ? null : Required(config, "WEBIQ_BILLING_ACCOUNT_ID");
             bool apiKey = command == "search" && auth == "api-key";
-            string credential = apiKey ? Required(environment, "WEBIQ_API_KEY") :
+            string credential = apiKey ? Required(config, "WEBIQ_API_KEY") :
                 await Busy("Requesting an Entra token...",
-                    () => acquireToken is null ? CertificateTokenAsync(environment) : acquireToken());
+                    () => acquireToken is null ? CertificateTokenAsync(config) : acquireToken());
             using var ownedHttp = http is null ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
                 { Timeout = TimeSpan.FromSeconds(30) } : null;
             var client = new ScopesClient(http ?? ownedHttp!, credential, apiKey);
@@ -213,18 +213,18 @@ public static class Cli
     public static X509KeyStorageFlags CertificateStorageFlags(bool isMacOS) =>
         isMacOS ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet;
 
-    public static async Task<string> CertificateTokenAsync(Func<string, string?> environment)
+    public static async Task<string> CertificateTokenAsync(IConfiguration config)
     {
-        string tenant = Required(environment, "AZURE_TENANT_ID");
-        string client = Required(environment, "AZURE_CLIENT_ID");
-        string path = Required(environment, "AZURE_CLIENT_CERTIFICATE_PATH");
+        string tenant = Required(config, "AZURE_TENANT_ID");
+        string client = Required(config, "AZURE_CLIENT_ID");
+        string path = Required(config, "AZURE_CLIENT_CERTIFICATE_PATH");
         if (!Guid.TryParse(tenant, out _) || !Guid.TryParse(client, out _))
             throw new SampleException("AZURE_TENANT_ID and AZURE_CLIENT_ID must be directory/application GUIDs.");
         X509Certificate2 certificate;
         try
         {
             // The blank placeholder in appsettings.json means "no password", not an empty password.
-            string? password = environment("AZURE_CLIENT_CERTIFICATE_PASSWORD");
+            string? password = config["AZURE_CLIENT_CERTIFICATE_PASSWORD"];
             certificate = X509CertificateLoader.LoadPkcs12FromFile(path,
                 string.IsNullOrEmpty(password) ? null : password, CertificateStorageFlags(OperatingSystem.IsMacOS()));
         }

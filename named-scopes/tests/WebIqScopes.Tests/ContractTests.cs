@@ -4,6 +4,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Spectre.Console.Testing;
 using WebIqScopes;
 using Xunit;
@@ -16,6 +17,9 @@ public sealed class ContractTests
     private const string Collection = "/v1/customer/billing-accounts/demo-account/scopes";
     private const string Etag = "\"opaque-version\"";
     private static readonly ScopeDefinition Sites = new(["example.com/docs"], ["example.com/docs/archive"]);
+
+    private static IConfiguration Config(params (string Key, string Value)[] values) => new ConfigurationBuilder()
+        .AddInMemoryCollection(values.Select(value => new KeyValuePair<string, string?>(value.Key, value.Value))).Build();
 
     private sealed record Captured(string Method, Uri Url, Dictionary<string, string> Headers, string Body);
     private sealed class Handler(Func<Captured, HttpResponseMessage> respond) : HttpMessageHandler
@@ -94,7 +98,7 @@ public sealed class ContractTests
         using var http = new HttpClient(handler);
         using var output = new StringWriter();
         using var errors = new StringWriter();
-        Assert.Equal(0, await Cli.RunAsync(["discover"], output, errors, _ => null, http, () => Task.FromResult("token")));
+        Assert.Equal(0, await Cli.RunAsync(["discover"], output, errors, Config(), http, () => Task.FromResult("token")));
         using var document = JsonDocument.Parse(output.ToString());
         Assert.Equal("demo-account", document.RootElement[0].GetProperty("billingAccounts")[0].GetProperty("billingAccountId").GetString());
         Assert.Equal("/v1/customer/authorized-resources", Assert.Single(handler.Requests).Url.AbsolutePath);
@@ -107,7 +111,7 @@ public sealed class ContractTests
         using var handler = new Handler(_ => Response(200, "[]"));
         using var http = new HttpClient(handler);
         using var output = new StringWriter();
-        Assert.Equal(0, await Cli.RunAsync(["discover"], output, TextWriter.Null, _ => null, http, () => Task.FromResult("token")));
+        Assert.Equal(0, await Cli.RunAsync(["discover"], output, TextWriter.Null, Config(), http, () => Task.FromResult("token")));
         Assert.Contains("No authorized resources", output.ToString());
     }
 
@@ -251,10 +255,10 @@ public sealed class ContractTests
         using var output = new StringWriter();
         using var errors = new StringWriter();
         Task<string> NoToken() => throw new InvalidOperationException("Token acquisition not expected");
-        string? Environment(string key) => key == "WEBIQ_API_KEY" ? "PRIVATE-KEY" : null;
-        Assert.Equal(1, await Cli.RunAsync(["list"], output, errors, Environment, http, NoToken));
+        var config = Config(("WEBIQ_API_KEY", "PRIVATE-KEY"));
+        Assert.Equal(1, await Cli.RunAsync(["list"], output, errors, config, http, NoToken));
         Assert.Contains("WEBIQ_BILLING_ACCOUNT_ID", errors.ToString());
-        Assert.Equal(0, await Cli.RunAsync(["search", "ProductDocs", "PRIVATE-QUERY"], output, errors, Environment, http, NoToken));
+        Assert.Equal(0, await Cli.RunAsync(["search", "ProductDocs", "PRIVATE-QUERY"], output, errors, config, http, NoToken));
         Assert.Contains("the service did not report whether the scope was applied", output.ToString());
         Assert.DoesNotContain("Scoped search succeeded", output.ToString());
         Assert.DoesNotContain("PRIVATE", output.ToString() + errors);
@@ -272,13 +276,13 @@ public sealed class ContractTests
             using var http = new HttpClient(handler);
             using var output = new StringWriter();
             using var errors = new StringWriter();
-            string? Environment(string key) => key == "WEBIQ_BILLING_ACCOUNT_ID" ? Account : null;
+            var config = Config(("WEBIQ_BILLING_ACCOUNT_ID", Account));
             string[] args = ["create", "AllExceptExcluded", "--definition", path];
-            Assert.Equal(1, await Cli.RunAsync(args, output, errors, Environment, http,
+            Assert.Equal(1, await Cli.RunAsync(args, output, errors, config, http,
                 () => throw new InvalidOperationException("No token expected")));
             Assert.Contains("--allow-all-sites", errors.ToString());
             Assert.Empty(handler.Requests);
-            Assert.Equal(0, await Cli.RunAsync([.. args, "--allow-all-sites"], output, errors, Environment, http,
+            Assert.Equal(0, await Cli.RunAsync([.. args, "--allow-all-sites"], output, errors, config, http,
                 () => Task.FromResult("token")));
             Assert.Contains("not a readiness signal", output.ToString());
         }
@@ -308,7 +312,7 @@ public sealed class ContractTests
         using var output = new StringWriter();
         using var errors = new StringWriter();
         Assert.Equal(0, await Cli.RunAsync(["search", "ProductDocs", "PRIVATE-QUERY"], output, errors,
-            key => key == "WEBIQ_API_KEY" ? "PRIVATE-KEY" : null, http));
+            Config(("WEBIQ_API_KEY", "PRIVATE-KEY")), http));
         Assert.Contains(expected, output.ToString());
         Assert.DoesNotContain("Scoped search succeeded", output.ToString());
         Assert.DoesNotContain("PRIVATE", output.ToString() + errors);
@@ -323,7 +327,7 @@ public sealed class ContractTests
         using var output = new StringWriter();
         using var errors = new StringWriter();
         Assert.Equal(1, await Cli.RunAsync(["search", "ProductDocs", "PRIVATE-QUERY"], output, errors,
-            key => key == "WEBIQ_API_KEY" ? "PRIVATE-KEY" : null, http));
+            Config(("WEBIQ_API_KEY", "PRIVATE-KEY")), http));
         Assert.Empty(output.ToString());
         Assert.Contains("scopeApplied: false", errors.ToString());
         Assert.DoesNotContain("PRIVATE", errors.ToString());
@@ -361,7 +365,7 @@ public sealed class ContractTests
         Assert.Equal(new string('a', 128), ScopesClient.ScopeName(new string('a', 128)));
         Assert.Throws<SampleException>(() => ScopesClient.ScopeName(new string('a', 129)));
         Assert.Equal(Etag, ScopesClient.StrongEtag(Etag));
-        Assert.Throws<SampleException>(() => Cli.Required(_ => "<placeholder>", "AZURE_TENANT_ID"));
+        Assert.Throws<SampleException>(() => Cli.Required(Config(("AZURE_TENANT_ID", "<placeholder>")), "AZURE_TENANT_ID"));
         Assert.Equal("https://api.microsoft.ai/.default", ScopesClient.TokenScope);
     }
 
@@ -407,16 +411,11 @@ public sealed class ContractTests
     [Fact]
     public async Task CertificateConfigurationErrorsAreSanitizedBeforeTokenRequests()
     {
-        string? Environment(string key) => key switch
-        {
-            "AZURE_TENANT_ID" => "PRIVATE-INVALID-TENANT",
-            "AZURE_CLIENT_ID" => "PRIVATE-INVALID-CLIENT",
-            "AZURE_CLIENT_CERTIFICATE_PATH" => "PRIVATE-PATH.pfx",
-            _ => null
-        };
+        var config = Config(("AZURE_TENANT_ID", "PRIVATE-INVALID-TENANT"), ("AZURE_CLIENT_ID", "PRIVATE-INVALID-CLIENT"),
+            ("AZURE_CLIENT_CERTIFICATE_PATH", "PRIVATE-PATH.pfx"));
         using var output = new StringWriter();
         using var errors = new StringWriter();
-        Assert.Equal(1, await Cli.RunAsync(["discover"], output, errors, Environment));
+        Assert.Equal(1, await Cli.RunAsync(["discover"], output, errors, config));
         Assert.Contains("GUIDs", errors.ToString());
         Assert.DoesNotContain("PRIVATE", errors.ToString());
         Assert.Empty(output.ToString());
@@ -442,8 +441,8 @@ public sealed class ContractTests
         using var http = new HttpClient(handler);
         using var output = new StringWriter();
         var console = new TestConsole().Width(200);
-        string? Environment(string key) => key == "WEBIQ_BILLING_ACCOUNT_ID" ? Account : null;
-        Assert.Equal(0, await Cli.RunAsync(["get", "ProductDocs"], output, TextWriter.Null, Environment, http,
+        var config = Config(("WEBIQ_BILLING_ACCOUNT_ID", Account));
+        Assert.Equal(0, await Cli.RunAsync(["get", "ProductDocs"], output, TextWriter.Null, config, http,
             () => Task.FromResult("token"), console));
         Assert.Empty(output.ToString());
         Assert.Contains("ProductDocs", console.Output);
@@ -459,7 +458,7 @@ public sealed class ContractTests
         var console = new TestConsole().Width(200);
         var errors = new TestConsole();
         Assert.Equal(0, await Cli.RunAsync(["search", "ProductDocs", "PRIVATE-QUERY"], TextWriter.Null, TextWriter.Null,
-            key => key == "WEBIQ_API_KEY" ? "key" : null, http, console: console, errorConsole: errors));
+            Config(("WEBIQ_API_KEY", "key")), http, console: console, errorConsole: errors));
         Assert.Contains("1 web results", console.Output);
         Assert.Contains("scopeApplied: unknown", console.Output);
         Assert.DoesNotContain("PRIVATE", console.Output);

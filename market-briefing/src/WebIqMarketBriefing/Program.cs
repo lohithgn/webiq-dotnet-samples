@@ -3,7 +3,21 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Azure.Identity;
+using Microsoft.Extensions.Configuration;
 using Spectre.Console;
+
+Console.OutputEncoding = Encoding.UTF8;
+var errors = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
+IConfiguration config;
+try
+{
+    config = Settings.Build();
+}
+catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
+{
+    BriefingConsole.Error(errors, error.Message);
+    return 1;
+}
 
 if (args.Length == 1 && args[0] is "--help" or "-h")
 {
@@ -20,8 +34,6 @@ if (args.Length == 1 && args[0] is "--help" or "-h")
     return 0;
 }
 
-Console.OutputEncoding = Encoding.UTF8;
-var errors = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
@@ -32,7 +44,6 @@ Console.CancelKeyPress += (_, e) =>
 try
 {
     var options = Options.Parse(args);
-    var config = Settings.Build();
     var webKey = options.Auth == "api-key" ? Settings.Require(config, "WEBIQ_API_KEY") : null;
     var modelKey = Settings.Require(config, "AZURE_OPENAI_API_KEY");
     var settings = ModelSettings.Load(config);
