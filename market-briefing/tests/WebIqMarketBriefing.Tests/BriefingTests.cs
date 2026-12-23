@@ -339,14 +339,30 @@ public sealed class BriefingTests
     [Fact]
     public void ParsesExplicitQueriesAndRejectsAnInvalidLimit()
     {
-        var options = Options.Parse(["Energy", "--query", "news", "--query", "risks", "--max-results", "10",
-            "--webiq-auth", "entra"]);
+        var options = Parse("Energy", "--query", "news", "--query", "risks", "--max-results", "10",
+            "--webiq-auth", "entra");
         Assert.Equal(["news", "risks"], options.Queries);
         Assert.Equal(10, options.MaxResults);
         Assert.Equal("entra", options.Auth);
         Assert.True(options.Preview);
-        Assert.False(Options.Parse(["Energy", "--no-preview", "--region", "GB"]).Preview);
-        Assert.Throws<ArgumentException>(() => Options.Parse(["--max-results", "11"]));
+        Assert.False(Parse("Energy", "--no-preview", "--region", "GB").Preview);
+        Assert.Empty(Parse().Queries);
+        Assert.Equal("North American energy market", Parse().Topic);
+        var invalid = Options.CreateCommand((_, _) => Task.FromResult(0)).Parse(["--max-results", "11"]);
+        Assert.Contains(invalid.Errors, error => error.Message == "--max-results must be between 1 and 10.");
+    }
+
+    private static Options Parse(params string[] args)
+    {
+        Options? parsed = null;
+        var result = Options.CreateCommand((options, _) =>
+        {
+            parsed = options;
+            return Task.FromResult(0);
+        }).Parse(args);
+        Assert.Empty(result.Errors);
+        Assert.Equal(0, result.Invoke());
+        return parsed!;
     }
 
     [Fact]
@@ -401,7 +417,7 @@ public sealed class BriefingTests
     {
         var console = new TestConsole().Width(200);
         var ui = new BriefingConsole(console, animate: false);
-        ui.Summary(Options.Parse(["Energy [bold]", "--query", "[link=x]q[/]"]), ["[link=x]q[/]"], Start, End);
+        ui.Summary(Parse("Energy [bold]", "--query", "[link=x]q[/]"), ["[link=x]q[/]"], Start, End);
         Assert.Equal(3, await ui.StepAsync("Searching Web IQ", () => Task.FromResult(3)));
         var path = Path.Combine(Path.GetTempPath(), "brief [1].md");
         ui.Done(path, 3, TimeSpan.FromSeconds(2));

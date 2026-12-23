@@ -68,7 +68,7 @@ The CLI shows a run summary and progress, renders the finished briefing in the t
 
 ## Options
 
-Run `dotnet run --project src/WebIqMarketBriefing -- --help` for usage.
+Run `dotnet run --project src/WebIqMarketBriefing -- --help` for usage. Options are parsed with [System.CommandLine](https://learn.microsoft.com/dotnet/standard/commandline/), which also generates the help text and validation messages.
 
 | Option | Purpose | Default |
 | --- | --- | --- |

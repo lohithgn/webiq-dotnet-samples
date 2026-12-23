@@ -73,6 +73,8 @@ Pass app options after `dotnet run --project src/WebIqVendorQuestionnaire --`.
 | `--vendor other-vendor.json --questions other-questions.json` | Use a different vendor file, question file, or both. |
 | `--help` | See options without a key or network request. |
 
+Options are parsed with [System.CommandLine](https://learn.microsoft.com/dotnet/standard/commandline/), which also generates the help text and validation messages.
+
 ## Request
 
 For each question and page, the app sends a POST to `https://api.microsoft.ai/v3/browse` with `x-apikey`, `Content-Type: application/json`, and `Accept: application/json`:
@@ -156,7 +158,7 @@ It retries transient HTTP 408, 429, 500, 502, 503, and 504 responses and network
 | HTTP 429 after retries, or exhausted daily quota | Reports the limit or required wait. |
 | HTTP 200 with invalid JSON or an unexpected response shape | Reports an error instead of treating it as a passage. |
 
-Error messages don't print response bodies, questions, keys, or retrieved content. They can include known error codes and well-formed trace IDs for support. The app doesn't follow redirects. See [Error handling](https://learn.microsoft.com/en-us/web-iq/reference/error-handling). Exit codes are `0` for a completed run (including pages with no passages), `1` for failures, `2` for invalid options, and `130` for cancellation.
+Error messages don't print response bodies, questions, keys, or retrieved content. They can include known error codes and well-formed trace IDs for support. The app doesn't follow redirects. See [Error handling](https://learn.microsoft.com/en-us/web-iq/reference/error-handling). Exit codes are `0` for a completed run (including pages with no passages), `1` for failures and invalid options, and `130` for cancellation.
 
 ## Add your own model
 

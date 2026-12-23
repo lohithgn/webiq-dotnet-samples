@@ -14,7 +14,7 @@ public sealed class CliTests
     [InlineData("--help", false, null, 0, "--mode")]
     [InlineData("claim", false, "k", 1, "interactive terminal")]
     [InlineData("claim", true, null, 1, "WEBIQ_API_KEY")]
-    [InlineData("--mode=deep", true, "k", 2, "Mode must be lite or advanced")]
+    [InlineData("--mode=deep", true, "k", 1, "'deep'")]
     [InlineData("--region=US", true, "k", 1, "No claim was entered")]
     public async Task HelpAndInputErrorsDoNotCallTheService(string arg, bool interactive, string? key, int code, string message)
     {
