@@ -38,6 +38,8 @@ public sealed class CliTests
         Assert.Equal(1, await ClaimCheckCli.RunAsync(["--regoin", "US"], output, error, true, ApiKey("k"), service.Client));
         Assert.Contains("Unrecognized option", error.Output);
         Assert.Equal(1, await ClaimCheckCli.RunAsync(["--region", "--help"], output, error, true, ApiKey("k"), service.Client));
+        Assert.Equal(1, await ClaimCheckCli.RunAsync(["--region", "-h"], output, error, true, ApiKey("k"), service.Client));
+        Assert.Equal(1, await ClaimCheckCli.RunAsync(["-regoin"], output, error, true, ApiKey("k"), service.Client));
         Assert.Equal(1, await ClaimCheckCli.RunAsync(["first", "PRIVATE-WORDS"], output, error, true, ApiKey("k"), service.Client));
         Assert.Contains("Enter only one claim", error.Output);
         Assert.DoesNotContain("PRIVATE", error.Output + output.Output);

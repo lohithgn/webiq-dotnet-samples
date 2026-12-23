@@ -60,14 +60,14 @@ internal static class ClaimCheckCli
     }
 
     // System.CommandLine takes an unknown "--typo" as an argument and lets an option without a value consume
-    // the next flag. Like the original parser, treat "--" tokens before a "--" separator as options and
-    // require each use of a value option to have its own value. Messages never echo the claim.
+    // the next flag. Like the original parser, treat "-" tokens (other than a lone "-") before a "--" separator
+    // as options and require each use of a value option to have its own value. Messages never echo the claim.
     private static string? InputError(ParseResult result)
     {
         var tokens = result.Tokens.TakeWhile(token => token.Type != TokenType.DoubleDash).ToList();
         for (var i = 0; i < tokens.Count; i++)
         {
-            if (tokens[i].Type == TokenType.Argument && tokens[i].Value.StartsWith("--", StringComparison.Ordinal))
+            if (tokens[i].Type == TokenType.Argument && tokens[i].Value.StartsWith('-') && tokens[i].Value != "-")
                 return "Unrecognized option or missing option value. Use --help to see the options.";
             var option = result.CommandResult.Command.Options.FirstOrDefault(option => option.Name == tokens[i].Value);
             if (tokens[i].Type == TokenType.Option && option?.Arity.MinimumNumberOfValues > 0 &&
