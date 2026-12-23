@@ -86,16 +86,17 @@ public sealed class CliConfigTests
     }
 
     [Theory]
-    [InlineData("--help", 0)]
-    [InlineData("-h", 0)]
-    [InlineData("--unknown", 2)]
-    [InlineData("--vendor", 2)]
-    public async Task HelpAndInvalidOptionsDoNotRequireTheKeyOrOpenHttp(string option, int expected)
+    [InlineData("--help", 0, "--live-crawl")]
+    [InlineData("-h", 0, "--live-crawl")]
+    [InlineData("--unknown", 1, "Unrecognized option")]
+    [InlineData("--vendor", 1, "--vendor expects a file path")]
+    [InlineData("--vendor --live-crawl", 1, "Unrecognized option")]
+    public async Task HelpAndInvalidOptionsDoNotRequireTheKeyOrOpenHttp(string option, int expected, string message)
     {
         var (output, error) = (Terminal(), Terminal());
-        Assert.Equal(expected, await Cli.RunAsync([option], false, ApiKey(null),
+        Assert.Equal(expected, await Cli.RunAsync(option.Split(' '), false, ApiKey(null),
             output, error, NoHttp));
-        Assert.Contains(expected == 0 ? "--live-crawl" : "Error:", (expected == 0 ? output : error).Output);
+        Assert.Contains(message, (expected == 0 ? output : error).Output);
     }
 
     [Theory]

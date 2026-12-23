@@ -1,6 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+using System.CommandLine;
+using System.CommandLine.Parsing;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
@@ -13,20 +15,6 @@ namespace WebIqScopes;
 
 public static class Cli
 {
-    public const string Help = """
-        Web IQ named scopes (run from the sample directory)
-        dotnet run --project src/WebIqScopes -- <command>
-          discover
-          list [--page-size 1..100]
-          get <name>
-          create <name> --definition <json-file> [--allow-all-sites]
-          replace <name> --definition <json-file> --if-match <quoted-etag> [--allow-all-sites]
-          delete <name> --if-match <quoted-etag>
-          search <name> <query> [--auth api-key|entra] [--app-id <webiq-appid>]
-        Management uses certificate Entra auth and an explicit WEBIQ_BILLING_ACCOUNT_ID.
-        Search defaults to WEBIQ_API_KEY; --app-id is valid only for Entra search.
-        """;
-
     public static string Required(IConfiguration config, string name)
     {
         string? value = config[name];
@@ -35,82 +23,125 @@ public static class Cli
         return value;
     }
 
-    public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter errors,
+    public static Task<int> RunAsync(string[] args, TextWriter output, TextWriter errors,
         IConfiguration config, HttpClient? http = null,
         Func<Task<string>>? acquireToken = null, IAnsiConsole? console = null, IAnsiConsole? errorConsole = null)
+    {
+        var name = new Argument<string>("name") { Description = "Scope name." };
+        var query = new Argument<string>("query") { Description = "Search query." };
+        var pageSize = new Option<int>("--page-size") { Description = "Scopes per page (1-100).", DefaultValueFactory = _ => 50 };
+        pageSize.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<int>() is < 1 or > 100)
+                result.AddError("Page size must be between 1 and 100.");
+        });
+        var definition = new Option<string>("--definition")
+        {
+            Description = "Scope definition JSON file.", HelpName = "json-file", Required = true
+        };
+        var ifMatch = new Option<string>("--if-match")
+        {
+            Description = "Quoted ETag returned by get.", HelpName = "quoted-etag", Required = true
+        };
+        var allowAllSites = new Option<bool>("--allow-all-sites") { Description = "Allow an empty includeSites list." };
+        var auth = new Option<string>("--auth") { Description = "Search authentication.", DefaultValueFactory = _ => "api-key" };
+        auth.AcceptOnlyFromAmong("api-key", "entra");
+        var appId = new Option<string?>("--app-id") { Description = "Web IQ app ID (Entra search only).", HelpName = "webiq-appid" };
+
+        var root = new RootCommand("""
+            Web IQ named scopes. Management uses certificate Entra auth and an explicit WEBIQ_BILLING_ACCOUNT_ID.
+            Search defaults to WEBIQ_API_KEY; --app-id is valid only for Entra search.
+            """)
+        {
+            new Command("discover", "List resources this identity is authorized to manage."),
+            new Command("list", "List scopes in the billing account.") { pageSize },
+            new Command("get", "Show a scope definition and its ETag.") { name },
+            new Command("create", "Create a scope.") { name, definition, allowAllSites },
+            new Command("replace", "Replace a scope.") { name, definition, ifMatch, allowAllSites },
+            new Command("delete", "Delete a scope.") { name, ifMatch },
+            new Command("search", "Search the web within a scope.") { name, query, auth, appId }
+        };
+        foreach (var command in root.Subcommands)
+        {
+            command.SetAction(result => ExecuteAsync(
+                new Request(command.Name, result.GetValue(name), result.GetValue(query), result.GetValue(pageSize),
+                    result.GetValue(definition), result.GetValue(ifMatch), result.GetValue(allowAllSites),
+                    result.GetValue(auth)!, result.GetValue(appId)),
+                output, errors, config, http, acquireToken, console, errorConsole));
+        }
+        // Ctrl+C ends the process immediately; no cancellation token is threaded through the requests.
+        var invocation = new InvocationConfiguration { Output = output, Error = errors, ProcessTerminationTimeout = null };
+        var parsed = root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
+        if (InputError(parsed) is { } message)
+        {
+            WriteError(errors, errorConsole, message);
+            return Task.FromResult(1);
+        }
+        return parsed.InvokeAsync(invocation);
+    }
+
+    // System.CommandLine takes an unknown "--typo" as an argument and lets an option without a value consume
+    // the next flag. Like the original parser, treat "--" tokens before a "--" separator as options and
+    // require each use of a value option to have its own value.
+    private static string? InputError(ParseResult result)
+    {
+        var tokens = result.Tokens.TakeWhile(token => token.Type != TokenType.DoubleDash).ToList();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (tokens[i].Type == TokenType.Argument && tokens[i].Value.StartsWith("--", StringComparison.Ordinal))
+                return "Unrecognized option or missing option value. Run with --help.";
+            var option = result.CommandResult.Command.Options.FirstOrDefault(option => option.Name == tokens[i].Value);
+            if (tokens[i].Type == TokenType.Option && option?.Arity.MinimumNumberOfValues > 0 &&
+                (i + 1 == tokens.Count || tokens[i + 1].Type != TokenType.Argument))
+                return $"{option.Name} requires a value.";
+        }
+        return null;
+    }
+
+    private static void WriteError(TextWriter errors, IAnsiConsole? errorConsole, string message)
+    {
+        if (errorConsole is not null)
+            RichOutput.Error(errorConsole, message);
+        else
+            errors.WriteLine("Error: " + message);
+    }
+
+    private sealed record Request(string Command, string? Name, string? Query, int PageSize,
+        string? DefinitionPath, string? IfMatch, bool AllowAllSites, string Auth, string? AppId);
+
+    private static async Task<int> ExecuteAsync(Request request, TextWriter output, TextWriter errors,
+        IConfiguration config, HttpClient? http, Func<Task<string>>? acquireToken,
+        IAnsiConsole? console, IAnsiConsole? errorConsole)
     {
         Task<T> Busy<T>(string status, Func<Task<T>> work) =>
             console?.Profile.Capabilities.Interactive is true
                 ? console.Status().StartAsync(status, _ => work())
                 : work();
+        string command = request.Command;
         try
         {
-            if (args.Length == 0 || args.SequenceEqual(["--help"]) ||
-                (args.Length == 2 && args[1] == "--help"))
-            {
-                await output.WriteLineAsync(Help);
-                return 0;
-            }
-            string command = args[0];
-            string[] allowed = command switch
-            {
-                "discover" or "get" => [],
-                "list" => ["--page-size"],
-                "create" => ["--definition", "--allow-all-sites"],
-                "replace" => ["--definition", "--if-match", "--allow-all-sites"],
-                "delete" => ["--if-match"],
-                "search" => ["--auth", "--app-id"],
-                _ => throw new SampleException("Unknown command. Run with --help.")
-            };
-            List<string> positional = [];
-            Dictionary<string, string> options = [];
-            for (int i = 1; i < args.Length; i++)
-            {
-                string arg = args[i];
-                if (!arg.StartsWith("--", StringComparison.Ordinal))
-                {
-                    positional.Add(arg);
-                    continue;
-                }
-                if (!allowed.Contains(arg) || options.ContainsKey(arg))
-                    throw new SampleException("Unknown or duplicate option. Run with --help.");
-                if (arg == "--allow-all-sites")
-                    options.Add(arg, "true");
-                else if (++i < args.Length && !args[i].StartsWith("--", StringComparison.Ordinal))
-                    options.Add(arg, args[i]);
-                else
-                    throw new SampleException("An option value is missing. Run with --help.");
-            }
-            int count = command switch { "discover" or "list" => 0, "search" => 2, _ => 1 };
-            if (positional.Count != count)
-                throw new SampleException("Unexpected positional arguments. Run with --help.");
-            string name = count == 0 ? "" : ScopesClient.ScopeName(positional[0]);
-            string Option(string key) => options.TryGetValue(key, out var value)
-                ? value : throw new SampleException($"Missing {key}. Run with --help.");
-            string? etag = command is "replace" or "delete" ? ScopesClient.StrongEtag(Option("--if-match")) : null;
-            int pageSize = 50;
-            if (options.TryGetValue("--page-size", out var size) && (!int.TryParse(size, out pageSize) || pageSize is < 1 or > 100))
-                throw new SampleException("Page size must be between 1 and 100.");
+            string name = request.Name is null ? "" : ScopesClient.ScopeName(request.Name);
+            string? etag = request.IfMatch is null ? null : ScopesClient.StrongEtag(request.IfMatch);
             ScopeDefinition? definition = null;
             if (command is "create" or "replace")
             {
                 try
                 {
-                    using var document = JsonDocument.Parse(await File.ReadAllTextAsync(Option("--definition")));
+                    using var document = JsonDocument.Parse(await File.ReadAllTextAsync(request.DefinitionPath!));
                     definition = ScopeDefinition.Parse(document.RootElement);
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
                 {
                     throw new SampleException("Cannot read the definition file as JSON.");
                 }
-                if (definition.IncludeSites.Length == 0 && !options.ContainsKey("--allow-all-sites"))
+                if (definition.IncludeSites.Length == 0 && !request.AllowAllSites)
                     throw new SampleException("Empty includeSites requires an explicit --allow-all-sites.");
             }
-            string auth = options.GetValueOrDefault("--auth", "api-key");
-            string? appId = options.GetValueOrDefault("--app-id");
-            if (command == "search" && (auth is not ("api-key" or "entra") ||
-                string.IsNullOrWhiteSpace(positional[1]) || (appId is not null && (auth == "api-key" || string.IsNullOrWhiteSpace(appId)))))
-                throw new SampleException("Check the query, --auth, and Entra-only --app-id.");
+            string auth = request.Auth;
+            string? appId = request.AppId;
+            if (command == "search" && (string.IsNullOrWhiteSpace(request.Query) ||
+                (appId is not null && (auth == "api-key" || string.IsNullOrWhiteSpace(appId)))))
+                throw new SampleException("Check the query and Entra-only --app-id.");
             string? account = command is "discover" or "search" ? null : Required(config, "WEBIQ_BILLING_ACCOUNT_ID");
             bool apiKey = command == "search" && auth == "api-key";
             string credential = apiKey ? Required(config, "WEBIQ_API_KEY") :
@@ -134,7 +165,7 @@ public static class Cli
                         await output.WriteLineAsync("No authorized resources. Check workload registration and CustomerApiAccess.");
                     break;
                 case "list":
-                    var scopes = await Busy("Listing scopes...", () => client.ListAsync(account!, pageSize));
+                    var scopes = await Busy("Listing scopes...", () => client.ListAsync(account!, request.PageSize));
                     if (console is not null)
                         RichOutput.List(console, scopes);
                     else
@@ -175,7 +206,7 @@ public static class Cli
                         await output.WriteLineAsync("Scope deleted from authoring storage; serving propagation is asynchronous.");
                     break;
                 case "search":
-                    var outcome = await Busy("Searching...", () => client.SearchAsync(name, positional[1], appId));
+                    var outcome = await Busy("Searching...", () => client.SearchAsync(name, request.Query!, appId));
                     if (console is not null)
                     {
                         RichOutput.Search(console, outcome);
@@ -190,21 +221,13 @@ public static class Cli
         }
         catch (SampleException error)
         {
-            await WriteErrorAsync(error.Message);
+            WriteError(errors, errorConsole, error.Message);
             return 1;
         }
         catch (Exception error) when (error is AuthenticationFailedException or CryptographicException)
         {
-            await WriteErrorAsync("Entra authentication failed. Check certificate settings and service access; credential details were not logged.");
+            WriteError(errors, errorConsole, "Entra authentication failed. Check certificate settings and service access; credential details were not logged.");
             return 1;
-        }
-
-        async Task WriteErrorAsync(string message)
-        {
-            if (errorConsole is not null)
-                RichOutput.Error(errorConsole, message);
-            else
-                await errors.WriteLineAsync("Error: " + message);
         }
     }
 

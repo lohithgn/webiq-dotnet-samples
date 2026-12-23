@@ -4,7 +4,8 @@
 > [`samples/dotnet/named-scopes`](https://github.com/microsoft/webiq-samples/tree/main/samples/dotnet/named-scopes)
 > (MIT). Additions: `NamedScopes.slnx`, so `dotnet build` and `dotnet test` work from
 > this directory; macOS-compatible PFX key storage (see below); settings from
-> `appsettings.json` and .NET user secrets; and [Spectre.Console](https://spectreconsole.net/)
+> `appsettings.json` and .NET user secrets; command-line parsing and help with
+> [System.CommandLine](https://learn.microsoft.com/dotnet/standard/commandline/); and [Spectre.Console](https://spectreconsole.net/)
 > output in an interactive terminal.
 
 Manage named scopes through the Web IQ management API, then use an API- or UI-authored

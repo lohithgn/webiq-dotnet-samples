@@ -21,19 +21,5 @@ catch (ArgumentException ex)
     return 1;
 }
 
-using var cancelled = new CancellationTokenSource();
-ConsoleCancelEventHandler onCancel = (_, eventArgs) =>
-{
-    eventArgs.Cancel = true;
-    cancelled.Cancel();
-};
-Console.CancelKeyPress += onCancel;
-try
-{
-    return await Cli.RunAsync(args, !Console.IsOutputRedirected, config,
-        output, errors, BrowseClient.CreateHttpClient, cancelled.Token);
-}
-finally
-{
-    Console.CancelKeyPress -= onCancel;
-}
+return await Cli.RunAsync(args, !Console.IsOutputRedirected, config,
+    output, errors, BrowseClient.CreateHttpClient);

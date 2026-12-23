@@ -85,6 +85,8 @@ When prompted, enter a public claim, such as `The Eiffel Tower is taller than 30
 
 You can optionally pass a single quoted public claim after `--` instead of entering it at the prompt. Neither mode verifies the claim, switches modes automatically, or calls a model.
 
+Options are parsed with [System.CommandLine](https://learn.microsoft.com/dotnet/standard/commandline/), which also generates the help text and validation messages.
+
 ## Request
 
 The app sends one logical `POST` to `https://api.microsoft.ai/v3/auto` with the `x-apikey` header and JSON `Content-Type` and `Accept` headers. The default body is:
@@ -148,7 +150,7 @@ The .NET client allows 10 seconds to connect and 30 seconds for an HTTP attempt,
 | Empty result | Reports no usable evidence without giving a verdict. |
 | Unsupported evidence or unusable citations | Warns and skips the entire item. |
 
-Errors do not echo keys, claims, retrieved content, or raw response bodies. The client can report a recognized error code and a well-formed trace ID for support. Exit codes: `0` for success (including empty results), `1` for errors, `2` for invalid command-line options, and `130` for cancellation.
+Errors do not echo keys, claims, retrieved content, or raw response bodies. The client can report a recognized error code and a well-formed trace ID for support. Exit codes: `0` for success (including empty results), `1` for errors and invalid command-line options, and `130` for cancellation.
 
 ## Add your own model
 

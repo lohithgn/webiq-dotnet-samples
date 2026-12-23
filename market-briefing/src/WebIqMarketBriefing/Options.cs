@@ -1,64 +1,99 @@
+using System.CommandLine;
+using System.CommandLine.Parsing;
 using Microsoft.Extensions.Configuration;
 
 internal sealed record Options(string Topic, int LookbackDays, int MaxResults, IReadOnlyList<string> Queries,
     string Region, string Auth, string Output, bool Preview = true)
 {
-    internal static Options Parse(string[] args)
+    internal static RootCommand CreateCommand(Func<Options, CancellationToken, Task<int>> run)
     {
-        string? topic = null;
-        var days = 7;
-        var count = 5;
-        var region = "US";
-        var auth = "api-key";
-        var output = "market-briefing.md";
-        var preview = true;
-        var queries = new List<string>();
-        for (var index = 0; index < args.Length; index++)
+        var topic = new Argument<string>("topic")
         {
-            var arg = args[index];
-            if (!arg.StartsWith("--", StringComparison.Ordinal) && topic is null)
-            {
-                topic = arg;
-                continue;
-            }
+            Description = "Market or industry to brief.",
+            DefaultValueFactory = _ => "North American energy market"
+        };
+        topic.Validators.Add(result =>
+        {
+            if (string.IsNullOrWhiteSpace(result.GetValueOrDefault<string>()))
+                result.AddError("The topic cannot be empty.");
+        });
+        var lookbackDays = new Option<int>("--lookback-days")
+        {
+            Description = "Reporting window in days.", HelpName = "N", DefaultValueFactory = _ => 7
+        };
+        lookbackDays.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<int>() < 1)
+                result.AddError("--lookback-days must be a positive integer.");
+        });
+        var maxResults = new Option<int>("--max-results")
+        {
+            Description = "Results per Web IQ search (1-10).", HelpName = "N", DefaultValueFactory = _ => 5
+        };
+        maxResults.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<int>() is < 1 or > 10)
+                result.AddError("--max-results must be between 1 and 10.");
+        });
+        var queries = new Option<string[]>("--query")
+        {
+            Description = "Override generated queries; repeat for multiple queries.", HelpName = "TEXT"
+        };
+        var region = new Option<string>("--region")
+        {
+            Description = "Web IQ market region.", DefaultValueFactory = _ => "US"
+        };
+        var auth = new Option<string>("--webiq-auth")
+        {
+            Description = "Web IQ authentication.", DefaultValueFactory = _ => "api-key"
+        };
+        auth.AcceptOnlyFromAmong("api-key", "entra");
+        var output = new Option<string>("--output")
+        {
+            Description = "Markdown destination.", HelpName = "PATH", DefaultValueFactory = _ => "market-briefing.md"
+        };
+        var noPreview = new Option<bool>("--no-preview")
+        {
+            Description = "Write the report without rendering it in the console."
+        };
 
-            if (arg == "--no-preview")
-            {
-                preview = false;
-                continue;
-            }
+        queries.Validators.Add(RejectBlank);
+        region.Validators.Add(RejectBlank);
+        output.Validators.Add(RejectBlank);
 
-            if (arg is not ("--lookback-days" or "--max-results" or "--query" or "--region"
-                or "--webiq-auth" or "--output"))
-                throw new ArgumentException($"Unknown argument: {arg}. Use --help for usage.");
-            if (++index >= args.Length || string.IsNullOrWhiteSpace(args[index]) ||
-                args[index].StartsWith("--", StringComparison.Ordinal))
-                throw new ArgumentException($"{arg} requires a value.");
+        var command = new RootCommand("Generate a cited market briefing from Web IQ search results and Azure OpenAI.")
+        {
+            topic, lookbackDays, maxResults, queries, region, auth, output, noPreview
+        };
+        command.SetAction((result, cancellationToken) => run(new Options(
+            result.GetValue(topic)!, result.GetValue(lookbackDays), result.GetValue(maxResults),
+            result.GetValue(queries) ?? [], result.GetValue(region)!, result.GetValue(auth)!,
+            result.GetValue(output)!, !result.GetValue(noPreview)), cancellationToken));
+        return command;
+    }
 
-            var value = args[index];
-            switch (arg)
-            {
-                case "--lookback-days":
-                    if (!int.TryParse(value, out days) || days < 1)
-                        throw new ArgumentException("--lookback-days must be a positive integer.");
-                    break;
-                case "--max-results":
-                    if (!int.TryParse(value, out count) || count is < 1 or > 10)
-                        throw new ArgumentException("--max-results must be between 1 and 10.");
-                    break;
-                case "--query": queries.Add(value); break;
-                case "--region": region = value; break;
-                case "--webiq-auth": auth = value; break;
-                case "--output": output = value; break;
-            }
+    // System.CommandLine takes an unknown "--typo" as an argument and lets an option without a value consume
+    // the next flag. Like the original parser, treat "--" tokens before a "--" separator as options and
+    // require each use of a value option to have its own value.
+    internal static string? InputError(ParseResult result)
+    {
+        var tokens = result.Tokens.TakeWhile(token => token.Type != TokenType.DoubleDash).ToList();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (tokens[i].Type == TokenType.Argument && tokens[i].Value.StartsWith("--", StringComparison.Ordinal))
+                return "Unrecognized option or missing option value. Use --help for usage.";
+            var option = result.CommandResult.Command.Options.FirstOrDefault(option => option.Name == tokens[i].Value);
+            if (tokens[i].Type == TokenType.Option && option?.Arity.MinimumNumberOfValues > 0 &&
+                (i + 1 == tokens.Count || tokens[i + 1].Type != TokenType.Argument))
+                return $"{option.Name} requires a value.";
         }
+        return null;
+    }
 
-        if (auth is not ("api-key" or "entra"))
-            throw new ArgumentException("--webiq-auth must be api-key or entra.");
-        if (topic is not null && string.IsNullOrWhiteSpace(topic))
-            throw new ArgumentException("The topic cannot be empty.");
-
-        return new(topic ?? "North American energy market", days, count, queries, region, auth, output, preview);
+    private static void RejectBlank(OptionResult result)
+    {
+        if (result.Tokens.Any(token => string.IsNullOrWhiteSpace(token.Value)))
+            result.AddError($"{result.Option.Name} requires a value.");
     }
 }
 

@@ -1,3 +1,5 @@
+using System.CommandLine;
+using System.CommandLine.Parsing;
 using Microsoft.Extensions.Configuration;
 using Spectre.Console;
 
@@ -5,74 +7,82 @@ namespace WebIqClaimCheck;
 
 internal static class ClaimCheckCli
 {
-    private const string Usage = "Usage: webiq-claim-check [--mode lite|advanced] [--language CODE] [--region CODE] [claim]";
-
-    public static async Task<int> RunAsync(
+    public static Task<int> RunAsync(
         string[] args, IAnsiConsole output, IAnsiConsole error, bool interactive,
         IConfiguration config, AutoClient client, CancellationToken cancellationToken = default)
     {
-        string? claim = null;
-        var mode = "lite";
-        var language = "en";
-        var region = "US";
-        var positionalOnly = false;
-        for (var i = 0; i < args.Length; i++)
+        var claim = new Argument<string?>("claim")
         {
-            var arg = args[i];
-            if (!positionalOnly && arg == "--")
-            {
-                positionalOnly = true;
-                continue;
-            }
+            Description = "A statement to inspect; omitted means prompt for it.",
+            Arity = ArgumentArity.ZeroOrOne
+        };
+        var mode = new Option<string>("--mode")
+        {
+            Description = "lite prioritizes speed; advanced prioritizes comprehensiveness.",
+            HelpName = "lite|advanced",
+            DefaultValueFactory = _ => "lite"
+        };
+        // A fixed message, because the rejected value could be a misplaced claim.
+        mode.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<string>() is not ("lite" or "advanced"))
+                result.AddError("Mode must be lite or advanced.");
+        });
+        var language = new Option<string>("--language")
+        {
+            Description = "Two-letter interface language.",
+            DefaultValueFactory = _ => "en"
+        };
+        var region = new Option<string>("--region")
+        {
+            Description = "Two-letter market region.",
+            DefaultValueFactory = _ => "US"
+        };
 
-            if (!positionalOnly && arg is "--help" or "-h")
-            {
-                output.WriteLine(Usage);
-                output.WriteLine("""
+        var command = new RootCommand("Inspect current Auto evidence for a claim without a model or saved results.")
+        {
+            claim, mode, language, region
+        };
+        // Unmatched words are reported by InputError, which doesn't echo them.
+        command.TreatUnmatchedTokensAsErrors = false;
+        command.SetAction((result, token) => InspectAsync(
+            result.GetValue(claim), result.GetValue(mode)!, result.GetValue(language)!, result.GetValue(region)!,
+            output, error, interactive, config, client, token));
 
-                    Inspect current Auto evidence for a claim without a model or saved results.
-                      claim       A statement to inspect; omitted means prompt for it.
-                      --mode      lite prioritizes speed; advanced prioritizes comprehensiveness (default: lite).
-                      --language  Two-letter interface language (default: en).
-                      --region    Two-letter market region (default: US).
-                    """);
-                return 0;
-            }
-
-            if (!positionalOnly && arg.StartsWith('-') && arg != "-")
-            {
-                var separator = arg.IndexOf('=');
-                var option = separator < 0 ? arg : arg[..separator];
-                if (option is not ("--mode" or "--language" or "--region"))
-                    return OptionError(error, $"Unrecognized option: {option}");
-                if (separator < 0 && (i + 1 == args.Length || args[i + 1].StartsWith('-')))
-                    return OptionError(error, $"{option} requires a value.");
-                var value = separator < 0 ? args[++i] : arg[(separator + 1)..];
-                switch (option)
-                {
-                    case "--mode":
-                        if (value is not ("lite" or "advanced"))
-                            return OptionError(error, "Mode must be lite or advanced.");
-                        mode = value;
-                        break;
-                    case "--language":
-                        language = value;
-                        break;
-                    case "--region":
-                        region = value;
-                        break;
-                }
-            }
-            else if (claim is null)
-            {
-                claim = arg;
-            }
-            else
-            {
-                return OptionError(error, "Enter only one claim.");
-            }
+        var parsed = command.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
+        if (InputError(parsed) is { } message)
+        {
+            error.MarkupLineInterpolated($"[red]Error:[/] {message}");
+            return Task.FromResult(1);
         }
+        var invocation = new InvocationConfiguration { Output = output.Profile.Out.Writer, Error = error.Profile.Out.Writer };
+        return parsed.InvokeAsync(invocation, cancellationToken);
+    }
 
+    // System.CommandLine takes an unknown "--typo" as an argument and lets an option without a value consume
+    // the next flag. Like the original parser, treat "-" tokens (other than a lone "-") before a "--" separator
+    // as options and require each use of a value option to have its own value. Messages never echo the claim.
+    private static string? InputError(ParseResult result)
+    {
+        var tokens = result.Tokens.TakeWhile(token => token.Type != TokenType.DoubleDash).ToList();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (tokens[i].Type == TokenType.Argument && tokens[i].Value.StartsWith('-') && tokens[i].Value != "-")
+                return "Unrecognized option or missing option value. Use --help to see the options.";
+            var option = result.CommandResult.Command.Options.FirstOrDefault(option => option.Name == tokens[i].Value);
+            if (tokens[i].Type == TokenType.Option && option?.Arity.MinimumNumberOfValues > 0 &&
+                (i + 1 == tokens.Count || tokens[i + 1].Type != TokenType.Argument))
+                return $"{option.Name} requires a value.";
+        }
+        return result.UnmatchedTokens.Count > 0
+            ? "Enter only one claim. Put quotes around a claim that contains spaces."
+            : null;
+    }
+
+    private static async Task<int> InspectAsync(
+        string? claim, string mode, string language, string region, IAnsiConsole output, IAnsiConsole error,
+        bool interactive, IConfiguration config, AutoClient client, CancellationToken cancellationToken)
+    {
         try
         {
             if (!interactive)
@@ -120,10 +130,4 @@ internal static class ClaimCheckCli
         }
     }
 
-    private static int OptionError(IAnsiConsole error, string message)
-    {
-        error.WriteLine(Usage);
-        error.MarkupLineInterpolated($"[red]Error:[/] {message}");
-        return 2;
-    }
 }

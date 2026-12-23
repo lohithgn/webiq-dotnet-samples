@@ -266,6 +266,22 @@ public sealed class ContractTests
     }
 
     [Fact]
+    public async Task OptionTyposAreNotTakenAsScopeNamesOrQueries()
+    {
+        using var handler = new Handler(_ => throw new InvalidOperationException("No request expected"));
+        using var http = new HttpClient(handler);
+        using var errors = new StringWriter();
+        Task<string> NoToken() => throw new InvalidOperationException("Token acquisition not expected");
+        var config = Config(("WEBIQ_BILLING_ACCOUNT_ID", Account), ("WEBIQ_API_KEY", "key"));
+        Assert.Equal(1, await Cli.RunAsync(["create", "--typo", "--definition", "scope.json"], TextWriter.Null, errors, config, http, NoToken));
+        Assert.Equal(1, await Cli.RunAsync(["search", "ProductDocs", "--quary"], TextWriter.Null, errors, config, http, NoToken));
+        Assert.Equal(1, await Cli.RunAsync(["delete", "ProductDocs", "--if-match", "\"e\"", "--if-match"], TextWriter.Null, errors, config, http, NoToken));
+        Assert.Contains("Unrecognized option", errors.ToString());
+        Assert.Contains("--if-match requires a value.", errors.ToString());
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
     public async Task EmptyIncludesNeedAcknowledgmentBeforeAuth()
     {
         string path = Path.GetTempFileName();
