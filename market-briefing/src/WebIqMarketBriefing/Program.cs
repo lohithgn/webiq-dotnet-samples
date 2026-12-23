@@ -20,8 +20,13 @@ catch (Exception error) when (error is ArgumentException or IOException or Unaut
     return 1;
 }
 
-return await Options.CreateCommand(RunAsync)
-    .Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null }).InvokeAsync();
+var parsed = Options.CreateCommand(RunAsync).Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
+if (Options.InputError(parsed) is { } inputError)
+{
+    BriefingConsole.Error(errors, inputError);
+    return 1;
+}
+return await parsed.InvokeAsync();
 
 async Task<int> RunAsync(Options options, CancellationToken cancellationToken)
 {

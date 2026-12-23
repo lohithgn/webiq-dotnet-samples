@@ -29,8 +29,6 @@ public static class Cli
     {
         var name = new Argument<string>("name") { Description = "Scope name." };
         var query = new Argument<string>("query") { Description = "Search query." };
-        name.Validators.Add(RejectOptionLike);
-        query.Validators.Add(RejectOptionLike);
         var pageSize = new Option<int>("--page-size") { Description = "Scopes per page (1-100).", DefaultValueFactory = _ => 50 };
         pageSize.Validators.Add(result =>
         {
@@ -73,13 +71,39 @@ public static class Cli
         }
         // Ctrl+C ends the process immediately; no cancellation token is threaded through the requests.
         var invocation = new InvocationConfiguration { Output = output, Error = errors, ProcessTerminationTimeout = null };
-        return root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null }).InvokeAsync(invocation);
+        var parsed = root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
+        if (InputError(parsed) is { } message)
+        {
+            WriteError(errors, errorConsole, message);
+            return Task.FromResult(1);
+        }
+        return parsed.InvokeAsync(invocation);
     }
 
-    private static void RejectOptionLike(ArgumentResult result)
+    // System.CommandLine takes an unknown "--typo" as an argument and lets an option without a value consume
+    // the next flag. Like the original parser, treat "--" tokens before a "--" separator as options and
+    // require each use of a value option to have its own value.
+    private static string? InputError(ParseResult result)
     {
-        if (result.GetValueOrDefault<string>() is { } value && value.StartsWith('-'))
-            result.AddError($"Unrecognized option '{value}'.");
+        var tokens = result.Tokens.TakeWhile(token => token.Type != TokenType.DoubleDash).ToList();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (tokens[i].Type == TokenType.Argument && tokens[i].Value.StartsWith("--", StringComparison.Ordinal))
+                return "Unrecognized option or missing option value. Run with --help.";
+            var option = result.CommandResult.Command.Options.FirstOrDefault(option => option.Name == tokens[i].Value);
+            if (tokens[i].Type == TokenType.Option && option?.Arity.MinimumNumberOfValues > 0 &&
+                (i + 1 == tokens.Count || tokens[i + 1].Type != TokenType.Argument))
+                return $"{option.Name} requires a value.";
+        }
+        return null;
+    }
+
+    private static void WriteError(TextWriter errors, IAnsiConsole? errorConsole, string message)
+    {
+        if (errorConsole is not null)
+            RichOutput.Error(errorConsole, message);
+        else
+            errors.WriteLine("Error: " + message);
     }
 
     private sealed record Request(string Command, string? Name, string? Query, int PageSize,
@@ -197,21 +221,13 @@ public static class Cli
         }
         catch (SampleException error)
         {
-            await WriteErrorAsync(error.Message);
+            WriteError(errors, errorConsole, error.Message);
             return 1;
         }
         catch (Exception error) when (error is AuthenticationFailedException or CryptographicException)
         {
-            await WriteErrorAsync("Entra authentication failed. Check certificate settings and service access; credential details were not logged.");
+            WriteError(errors, errorConsole, "Entra authentication failed. Check certificate settings and service access; credential details were not logged.");
             return 1;
-        }
-
-        async Task WriteErrorAsync(string message)
-        {
-            if (errorConsole is not null)
-                RichOutput.Error(errorConsole, message);
-            else
-                await errors.WriteLineAsync("Error: " + message);
         }
     }
 

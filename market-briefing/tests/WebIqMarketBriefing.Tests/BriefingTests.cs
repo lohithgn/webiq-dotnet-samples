@@ -351,7 +351,10 @@ public sealed class BriefingTests
         var command = Options.CreateCommand((_, _) => Task.FromResult(0));
         Assert.Contains(command.Parse(["--max-results", "11"]).Errors, error => error.Message == "--max-results must be between 1 and 10.");
         Assert.Contains(command.Parse(["--output", " "]).Errors, error => error.Message == "--output requires a value.");
-        Assert.Contains(command.Parse(["--no-preveiw"]).Errors, error => error.Message == "Unrecognized option '--no-preveiw'.");
+        Assert.StartsWith("Unrecognized option", Options.InputError(command.Parse(["--no-preveiw"])));
+        Assert.StartsWith("Unrecognized option", Options.InputError(command.Parse(["--output", "--no-preview"])));
+        Assert.Equal("--query requires a value.", Options.InputError(command.Parse(["--query", "news", "--query"])));
+        Assert.Null(Options.InputError(command.Parse(["--", "--literal topic"])));
     }
 
     private static Options Parse(params string[] args)

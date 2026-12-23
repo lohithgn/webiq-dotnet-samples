@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using Microsoft.Extensions.Configuration;
 using Spectre.Console;
 
@@ -38,9 +39,32 @@ internal static class Cli
         command.SetAction((result, token) => FillAsync(result.GetValue(vendor)!, result.GetValue(questions)!,
             result.GetValue(liveCrawl), isInteractive, config, output, error, createHttpClient, token));
 
+        var parsed = command.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
+        if (InputError(parsed) is { } message)
+        {
+            WriteError(error, message);
+            return Task.FromResult(1);
+        }
         var invocation = new InvocationConfiguration { Output = output.Profile.Out.Writer, Error = error.Profile.Out.Writer };
-        return command.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null })
-            .InvokeAsync(invocation, cancellationToken);
+        return parsed.InvokeAsync(invocation, cancellationToken);
+    }
+
+    // System.CommandLine takes an unknown "--typo" as an argument and lets an option without a value consume
+    // the next flag. Like the original parser, treat "--" tokens before a "--" separator as options and
+    // require each use of a value option to have its own value.
+    private static string? InputError(ParseResult result)
+    {
+        var tokens = result.Tokens.TakeWhile(token => token.Type != TokenType.DoubleDash).ToList();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (tokens[i].Type == TokenType.Argument && tokens[i].Value.StartsWith("--", StringComparison.Ordinal))
+                return "Unrecognized option or missing option value. Use --help to see the options.";
+            var option = result.CommandResult.Command.Options.FirstOrDefault(option => option.Name == tokens[i].Value);
+            if (tokens[i].Type == TokenType.Option && option?.Arity.MinimumNumberOfValues > 0 &&
+                (i + 1 == tokens.Count || tokens[i + 1].Type != TokenType.Argument))
+                return $"{option.Name} expects a file path.";
+        }
+        return null;
     }
 
     private static async Task<int> FillAsync(string vendorPath, string questionsPath, bool liveCrawl, bool isInteractive,
