@@ -13,6 +13,7 @@ public sealed class CliTests
     [Theory]
     [InlineData("--help", false, null, 0, "--mode")]
     [InlineData("claim", false, "k", 1, "interactive terminal")]
+    [InlineData("@claim", false, "k", 1, "interactive terminal")]
     [InlineData("claim", true, null, 1, "WEBIQ_API_KEY")]
     [InlineData("--mode=deep", true, "k", 1, "'deep'")]
     [InlineData("--region=US", true, "k", 1, "No claim was entered")]
@@ -24,6 +25,20 @@ public sealed class CliTests
         var result = await ClaimCheckCli.RunAsync([arg], output, error, interactive, ApiKey(key), service.Client);
         Assert.Equal(code, result);
         Assert.Contains(message, code == 0 ? output.Output : error.Output);
+        Assert.Empty(service.Calls);
+    }
+
+    [Fact]
+    public async Task OptionTyposAndUnquotedClaimsAreRejectedWithoutEchoingTheClaim()
+    {
+        using var service = new FakeService();
+        using var output = Console();
+        using var error = Console();
+        Assert.Equal(1, await ClaimCheckCli.RunAsync(["--regoin", "US"], output, error, true, ApiKey("k"), service.Client));
+        Assert.Contains("Unrecognized option '--regoin'", error.Output);
+        Assert.Equal(1, await ClaimCheckCli.RunAsync(["first", "PRIVATE-WORDS"], output, error, true, ApiKey("k"), service.Client));
+        Assert.Contains("Enter only one claim", error.Output);
+        Assert.DoesNotContain("PRIVATE", error.Output + output.Output);
         Assert.Empty(service.Calls);
     }
 

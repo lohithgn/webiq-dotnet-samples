@@ -39,7 +39,8 @@ internal static class Cli
             result.GetValue(liveCrawl), isInteractive, config, output, error, createHttpClient, token));
 
         var invocation = new InvocationConfiguration { Output = output.Profile.Out.Writer, Error = error.Profile.Out.Writer };
-        return command.Parse(args).InvokeAsync(invocation, cancellationToken);
+        return command.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null })
+            .InvokeAsync(invocation, cancellationToken);
     }
 
     private static async Task<int> FillAsync(string vendorPath, string questionsPath, bool liveCrawl, bool isInteractive,

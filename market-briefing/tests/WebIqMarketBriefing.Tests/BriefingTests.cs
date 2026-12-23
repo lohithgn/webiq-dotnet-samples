@@ -348,8 +348,10 @@ public sealed class BriefingTests
         Assert.False(Parse("Energy", "--no-preview", "--region", "GB").Preview);
         Assert.Empty(Parse().Queries);
         Assert.Equal("North American energy market", Parse().Topic);
-        var invalid = Options.CreateCommand((_, _) => Task.FromResult(0)).Parse(["--max-results", "11"]);
-        Assert.Contains(invalid.Errors, error => error.Message == "--max-results must be between 1 and 10.");
+        var command = Options.CreateCommand((_, _) => Task.FromResult(0));
+        Assert.Contains(command.Parse(["--max-results", "11"]).Errors, error => error.Message == "--max-results must be between 1 and 10.");
+        Assert.Contains(command.Parse(["--output", " "]).Errors, error => error.Message == "--output requires a value.");
+        Assert.Contains(command.Parse(["--no-preveiw"]).Errors, error => error.Message == "Unrecognized option '--no-preveiw'.");
     }
 
     private static Options Parse(params string[] args)

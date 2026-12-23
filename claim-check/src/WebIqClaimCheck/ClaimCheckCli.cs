@@ -15,6 +15,11 @@ internal static class ClaimCheckCli
             Description = "A statement to inspect; omitted means prompt for it.",
             Arity = ArgumentArity.ZeroOrOne
         };
+        claim.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<string?>() is { } value && value.StartsWith('-'))
+                result.AddError($"Unrecognized option '{value}'.");
+        });
         var mode = new Option<string>("--mode")
         {
             Description = "lite prioritizes speed; advanced prioritizes comprehensiveness.",
@@ -36,12 +41,23 @@ internal static class ClaimCheckCli
         {
             claim, mode, language, region
         };
-        command.SetAction((result, token) => InspectAsync(
-            result.GetValue(claim), result.GetValue(mode)!, result.GetValue(language)!, result.GetValue(region)!,
-            output, error, interactive, config, client, token));
+        // The library would echo extra words of an unquoted claim; report a fixed message instead.
+        command.TreatUnmatchedTokensAsErrors = false;
+        command.SetAction((result, token) =>
+        {
+            if (result.UnmatchedTokens.Count > 0)
+            {
+                error.MarkupLine("[red]Error:[/] Enter only one claim. Put quotes around a claim that contains spaces.");
+                return Task.FromResult(1);
+            }
+            return InspectAsync(
+                result.GetValue(claim), result.GetValue(mode)!, result.GetValue(language)!, result.GetValue(region)!,
+                output, error, interactive, config, client, token);
+        });
 
         var invocation = new InvocationConfiguration { Output = output.Profile.Out.Writer, Error = error.Profile.Out.Writer };
-        return command.Parse(args).InvokeAsync(invocation, cancellationToken);
+        return command.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null })
+            .InvokeAsync(invocation, cancellationToken);
     }
 
     private static async Task<int> InspectAsync(

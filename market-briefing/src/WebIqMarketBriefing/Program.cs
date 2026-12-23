@@ -1,3 +1,4 @@
+using System.CommandLine;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -19,7 +20,8 @@ catch (Exception error) when (error is ArgumentException or IOException or Unaut
     return 1;
 }
 
-return await Options.CreateCommand(RunAsync).Parse(args).InvokeAsync();
+return await Options.CreateCommand(RunAsync)
+    .Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null }).InvokeAsync();
 
 async Task<int> RunAsync(Options options, CancellationToken cancellationToken)
 {

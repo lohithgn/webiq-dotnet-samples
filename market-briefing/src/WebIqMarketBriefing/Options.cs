@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using Microsoft.Extensions.Configuration;
 
 internal sealed record Options(string Topic, int LookbackDays, int MaxResults, IReadOnlyList<string> Queries,
@@ -13,8 +14,11 @@ internal sealed record Options(string Topic, int LookbackDays, int MaxResults, I
         };
         topic.Validators.Add(result =>
         {
-            if (string.IsNullOrWhiteSpace(result.GetValueOrDefault<string>()))
+            var value = result.GetValueOrDefault<string>();
+            if (string.IsNullOrWhiteSpace(value))
                 result.AddError("The topic cannot be empty.");
+            else if (value.StartsWith('-'))
+                result.AddError($"Unrecognized option '{value}'.");
         });
         var lookbackDays = new Option<int>("--lookback-days")
         {
@@ -56,6 +60,10 @@ internal sealed record Options(string Topic, int LookbackDays, int MaxResults, I
             Description = "Write the report without rendering it in the console."
         };
 
+        queries.Validators.Add(RejectBlank);
+        region.Validators.Add(RejectBlank);
+        output.Validators.Add(RejectBlank);
+
         var command = new RootCommand("Generate a cited market briefing from Web IQ search results and Azure OpenAI.")
         {
             topic, lookbackDays, maxResults, queries, region, auth, output, noPreview
@@ -65,6 +73,12 @@ internal sealed record Options(string Topic, int LookbackDays, int MaxResults, I
             result.GetValue(queries) ?? [], result.GetValue(region)!, result.GetValue(auth)!,
             result.GetValue(output)!, !result.GetValue(noPreview)), cancellationToken));
         return command;
+    }
+
+    private static void RejectBlank(OptionResult result)
+    {
+        if (result.Tokens.Any(token => string.IsNullOrWhiteSpace(token.Value)))
+            result.AddError($"{result.Option.Name} requires a value.");
     }
 }
 

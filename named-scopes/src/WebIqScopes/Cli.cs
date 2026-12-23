@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
@@ -28,6 +29,8 @@ public static class Cli
     {
         var name = new Argument<string>("name") { Description = "Scope name." };
         var query = new Argument<string>("query") { Description = "Search query." };
+        name.Validators.Add(RejectOptionLike);
+        query.Validators.Add(RejectOptionLike);
         var pageSize = new Option<int>("--page-size") { Description = "Scopes per page (1-100).", DefaultValueFactory = _ => 50 };
         pageSize.Validators.Add(result =>
         {
@@ -68,7 +71,15 @@ public static class Cli
                     result.GetValue(auth)!, result.GetValue(appId)),
                 output, errors, config, http, acquireToken, console, errorConsole));
         }
-        return root.Parse(args).InvokeAsync(new InvocationConfiguration { Output = output, Error = errors });
+        // Ctrl+C ends the process immediately; no cancellation token is threaded through the requests.
+        var invocation = new InvocationConfiguration { Output = output, Error = errors, ProcessTerminationTimeout = null };
+        return root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null }).InvokeAsync(invocation);
+    }
+
+    private static void RejectOptionLike(ArgumentResult result)
+    {
+        if (result.GetValueOrDefault<string>() is { } value && value.StartsWith('-'))
+            result.AddError($"Unrecognized option '{value}'.");
     }
 
     private sealed record Request(string Command, string? Name, string? Query, int PageSize,
