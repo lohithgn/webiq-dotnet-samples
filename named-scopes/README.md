@@ -13,6 +13,12 @@ scope with the web endpoint. This self-contained console sample uses `HttpClient
 and Azure Identity, with explicit account/profile selection and no automatic
 management retries or unscoped search fallback.
 
+## Sample output
+
+Output of `search ProductDocs "Microsoft Entra app authentication"`. The sample reports the result count and whether the scope was applied; it doesn't print retrieved content.
+
+![Named scope search output](images/named-scopes-search-output.png)
+
 ## Prerequisites and portal setup
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).

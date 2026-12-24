@@ -4,6 +4,12 @@ This .NET 10 console app ports the [official Microsoft Web IQ Python sample](htt
 
 Browse fits when you already know which pages to read. It returns matching passages, not whole pages. The app calls the Browse REST API directly, keeps the passages in memory for the current run, and shows where you could pass them to your own model. It doesn't call a model or write result files, database records, caches, or exports.
 
+## Sample output
+
+Output for the example [vendor.json](vendor.json) and [questions.json](questions.json): up to two sources per question with a short quote, link and crawl date, then a summary.
+
+![Vendor questionnaire output for the example vendor and questions](images/vendor-questionnaire-output.png)
+
 ## Prerequisites
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)

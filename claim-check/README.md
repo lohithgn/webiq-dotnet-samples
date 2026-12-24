@@ -4,6 +4,12 @@ Paste a claim from an article or product page and use [Web IQ Auto](https://lear
 
 This .NET port of the [official Microsoft Python sample](https://github.com/microsoft/webiq-samples/tree/main/samples/python/claim-check) calls the Auto REST API directly. It runs no model, gives no true/false verdict, and keeps results only in memory during the run.
 
+## Sample output
+
+Output for the claim `The Eiffel Tower is taller than 300 metres.`: each evidence item with its source, URL, last-updated date and crawl date, followed by a summary.
+
+![Claim Check output for "The Eiffel Tower is taller than 300 metres."](images/claim-check-output.png)
+
 ## What the user does
 
 1. Paste one statement of up to 1,000 characters.
