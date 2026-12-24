@@ -5,6 +5,12 @@ Movie Night is a .NET 10 port of the [Microsoft Web IQ TypeScript movie-chat sam
 > [!WARNING]
 > Read the [Web IQ Terms of Use](https://www.microsoft.com/en-us/webiq/webiq-legal) and [data-handling constraints](docs/integration.md#data-handling-and-usage-constraints) before making live requests. Retrieved passages stay on the server for the current turn. Queries and cited URLs can contain sensitive information and are logged by default. This sample has no user authentication or authorization. Do not expose it directly to an untrusted network.
 
+## Sample output
+
+Movie Night answering "I liked Arrival and Ex Machina. What should I watch next?", with citation pills, the extracted session preferences, and the debug summary.
+
+![Movie Night chat answering a recommendation request with citation pills](images/movie-chat.png)
+
 ## Quick start
 
 You need the **.NET 10 SDK**, a Web IQ Auto-enabled AppID mapped to a Microsoft Entra application with a registered RSA certificate, and an Azure OpenAI deployment and API key.

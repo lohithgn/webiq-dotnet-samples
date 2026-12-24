@@ -7,6 +7,12 @@ Foundry decides whether to search live news; when it does, source selection happ
 
 > Native voice agents and compatible models may require preview access. This loopback-only sample is not a production reference or an authenticated service.
 
+## Sample output
+
+A typed question about Microsoft Foundry news: the spoken answer's transcript, the Web IQ Auto tool call with its round-trip time, and the live sources.
+
+![Voice agent answering a typed question with Web IQ tool activity and live sources](images/foundry-voice-agent.png)
+
 ## Architecture
 
 ```text

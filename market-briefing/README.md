@@ -4,6 +4,12 @@ Generate a cited Markdown market briefing from current web and news passages. Th
 
 Azure OpenAI is an example provider, not a Web IQ requirement. Switching providers requires changing the model request and response handling; model usage is billed separately from Web IQ.
 
+## Sample output
+
+Output for `"North American energy market"`, with diagnostics redirected to a log file: the run settings, progress, the rendered briefing with numbered citations, and the sources.
+
+![Market briefing output for "North American energy market"](images/market-briefing-output.png)
+
 ## Prerequisites
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
